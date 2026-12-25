@@ -1,0 +1,20 @@
+# Godot 4 local cache
+.godot/
+.import/
+
+# OhMyGame local builds, releases, templates, playtests, and chat files
+# (index.pck is ~145 MB, exceeding GitHub's 100 MB git file limit)
+.ohmygame/
+
+# Python / Blender temp & bytecode
+__pycache__/
+*.py[cod]
+*.blend1
+*.blend2
+
+# OS & editor clutter
+*.tmp
+*.bak
+*.log
+.DS_Store
+Thumbs.db
