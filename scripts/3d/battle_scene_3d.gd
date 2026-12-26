@@ -92,8 +92,9 @@ func _init_battle_async() -> void:
 	var qa_master_mode: bool = "--qa-master" in uargs
 	var qa_v2_showcase: bool = "--qa-v2-showcase" in uargs
 	var qa_base_verify: bool = "--qa-base-target-verify" in uargs
+	var qa_gameplay_reel: bool = "--qa-gameplay-reel" in uargs
 	_qa_cutscene_verify = "--qa-cutscene-verify" in uargs
-	_qa_capture_active = qa_mode or _qa_cutscene_verify or qa_master_mode or qa_v2_showcase or qa_base_verify
+	_qa_capture_active = qa_mode or _qa_cutscene_verify or qa_master_mode or qa_v2_showcase or qa_base_verify or qa_gameplay_reel
 
 	var mission_idx: int = 0
 	var active_ids: Array = ["azrael_varro", "iolan", "marek", "rusk"]
@@ -190,6 +191,8 @@ func _init_battle_async() -> void:
 		call_deferred("_run_qa_cutscene_verify")
 	elif qa_base_verify:
 		call_deferred("_run_qa_base_target_verify")
+	elif qa_gameplay_reel:
+		call_deferred("_run_qa_gameplay_reel")
 	elif qa_v2_showcase:
 		call_deferred("_run_qa_v2_showcase")
 	elif qa_master_mode:
@@ -938,6 +941,96 @@ func _run_qa_cutscene_verify() -> void:
 	get_viewport().get_texture().get_image().save_png(path3)
 	print("QA_SAVED: ", path3)
 
+	get_tree().quit(0)
+
+
+func _run_qa_gameplay_reel() -> void:
+	var out_dir: String = "C:/Users/Admin/.gemini/antigravity/brain/f4f34b2f-8bc9-4728-a487-1e1dcefbf91f/scratch/reel_frames"
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	if hud != null and hud.has_method("hide_phase_banner"):
+		hud.call("hide_phase_banner")
+	if hud != null:
+		hud.visible = true
+	if markers != null:
+		markers.visible = true
+
+	# Dramatic mid-battle Op I Ashen Landing framing: squad advancing on Ork Nob, Base & Warboss
+	engine.squad[0]["pos"] = Vector2i(9, 6)
+	engine.squad[0]["ap"] = 3
+	if engine.squad.size() > 1:
+		engine.squad[1]["pos"] = Vector2i(9, 7)
+	if engine.squad.size() > 2:
+		engine.squad[2]["pos"] = Vector2i(8, 5)
+	if engine.squad.size() > 3:
+		engine.squad[3]["pos"] = Vector2i(8, 7)
+	engine.command_points = 10
+	engine.selected_hero_index = 0
+	engine.set_action_mode("attack")
+	engine.set_hovered_tile(Vector2i(12, 7))
+	_sync_actors()
+	diorama.sync_dynamic_props(engine)
+	overlay.refresh(engine)
+	_refresh_actor_facings()
+	if hud != null and hud.has_method("update_all"):
+		hud.call("update_all")
+
+	var focus_pt: Vector3 = GameData.grid_to_world(Vector2i(11, 6), 1) + Vector3(0.4, 0.35, 0.0)
+	camera_rig.focus_world(focus_pt, 22.5)
+	camera_rig.target_yaw = deg_to_rad(28.0)
+	camera_rig.target_pitch = deg_to_rad(-38.0)
+	camera_rig.snap_to_targets()
+
+	for _w: int in range(10):
+		await get_tree().process_frame
+
+	var frame_idx: int = 0
+	var base_yaw: float = deg_to_rad(28.0)
+
+	# Beat 1 (frames 0..7): Target Lock & Preview Card on Ork Nob
+	for i: int in range(8):
+		camera_rig.target_yaw = base_yaw - deg_to_rad(float(i) * 0.45)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var im1: Image = get_viewport().get_texture().get_image()
+		if im1 != null:
+			im1.save_png("%s/f_%02d.png" % [out_dir, frame_idx])
+		frame_idx += 1
+
+	# Beat 2 (frames 8..21): Azrael Varro fires Plasma Volley at (12, 7)
+	engine.set_hovered_tile(Vector2i(-1, -1))
+	engine.action_mode = "skill"
+	engine.selected_skill_id = "plasma_volley"
+	engine.use_skill(Vector2i(12, 7))
+	overlay.refresh(engine)
+	for i: int in range(14):
+		camera_rig.target_yaw = base_yaw - deg_to_rad(3.6 + float(i) * 0.55)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var im2: Image = get_viewport().get_texture().get_image()
+		if im2 != null:
+			im2.save_png("%s/f_%02d.png" % [out_dir, frame_idx])
+		frame_idx += 1
+
+	# Beat 3 (frames 22..39): Azrael Varro calls Orbital Lance onto Ork Base (13, 6)
+	engine.squad[0]["ap"] = 3
+	engine.command_points = 10
+	engine.action_mode = "skill"
+	engine.selected_skill_id = "orbital_lance"
+	engine.use_skill(Vector2i(13, 6))
+	overlay.refresh(engine)
+	for i: int in range(18):
+		camera_rig.target_yaw = base_yaw - deg_to_rad(11.3 + float(i) * 0.42)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var im3: Image = get_viewport().get_texture().get_image()
+		if im3 != null:
+			im3.save_png("%s/f_%02d.png" % [out_dir, frame_idx])
+		frame_idx += 1
+
+	print("REEL_DONE: %d frames" % frame_idx)
 	get_tree().quit(0)
 
 
