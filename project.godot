@@ -20,6 +20,7 @@ config/features=PackedStringArray("4.4", "Forward Plus")
 GameData="*res://scripts/autoload/game_data.gd"
 CampaignManager="*res://scripts/autoload/campaign_manager.gd"
 AudioManager="*res://scripts/autoload/audio_manager.gd"
+SceneTransition="*res://scripts/autoload/scene_transition.gd"
 
 [display]
 

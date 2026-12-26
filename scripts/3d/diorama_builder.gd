@@ -128,11 +128,11 @@ func _get_biome_palette(biome: String) -> Dictionary:
 				"sky_horizon": Color(0.26, 0.08, 0.30),
 				"sky_bottom": Color(0.03, 0.01, 0.06),
 				"fog": Color(0.09, 0.04, 0.14),
-				"key_color": Color(0.86, 0.76, 1.0),
-				"key_energy": 1.55,
-				"fill_color": Color(0.36, 0.38, 0.62),
-				"ambient_fill": Color(0.20, 0.18, 0.28),
-				"ambient_energy": 0.74,
+				"key_color": Color(0.90, 0.82, 1.0),
+				"key_energy": 1.65,
+				"fill_color": Color(0.46, 0.50, 0.78),
+				"ambient_fill": Color(0.24, 0.22, 0.34),
+				"ambient_energy": 0.86,
 				"fluid_deep": Color(0.14, 0.02, 0.22, 1.0),
 				"fluid_hot": Color(0.96, 0.20, 0.82, 1.0),
 				"particle_col": Color(0.96, 0.34, 0.90),
@@ -146,11 +146,11 @@ func _get_biome_palette(biome: String) -> Dictionary:
 				"sky_horizon": Color(0.38, 0.16, 0.09),
 				"sky_bottom": Color(0.04, 0.02, 0.02),
 				"fog": Color(0.12, 0.06, 0.05),
-				"key_color": Color(1.0, 0.80, 0.54),
-				"key_energy": 1.62,
-				"fill_color": Color(0.42, 0.56, 0.76),
-				"ambient_fill": Color(0.22, 0.20, 0.20),
-				"ambient_energy": 0.76,
+				"key_color": Color(1.0, 0.84, 0.60),
+				"key_energy": 1.72,
+				"fill_color": Color(0.50, 0.66, 0.88),
+				"ambient_fill": Color(0.26, 0.25, 0.26),
+				"ambient_energy": 0.88,
 				"fluid_deep": Color(0.18, 0.025, 0.015, 1.0),
 				"fluid_hot": Color(1.0, 0.42, 0.06, 1.0),
 				"particle_col": Color(1.0, 0.58, 0.20),
@@ -267,7 +267,7 @@ func build_diorama(map_data: Dictionary, tile_overrides: Dictionary) -> void:
 
 	var is_web: bool = OS.has_feature("web")
 	var max_chasm_lights: int = 4 if is_web else 6
-	var max_brazier_lights: int = 5 if is_web else 8
+	var max_brazier_lights: int = 5 if is_web else 10
 
 	for y: int in range(GameData.MAP_HEIGHT):
 		for x: int in range(GameData.MAP_WIDTH):
@@ -322,8 +322,8 @@ func build_diorama(map_data: Dictionary, tile_overrides: Dictionary) -> void:
 			if TacticalPathfinder.is_walkable(map_data, tile_overrides, pos):
 				_build_auto_stairs(terrain_root, map_data, tile_overrides, pos, elev, _floor_mat)
 
-			# Subtle deterministic corner micro-debris scatter on open floor tiles
-			if kind == "floor" and rng.randf() < 0.24:
+			# Subtle deterministic corner micro-debris scatter & grid-breaking decals on open floor tiles
+			if kind == "floor" and rng.randf() < 0.36:
 				_add_floor_micro_scatter(props_root, wp, rng)
 
 			if kind == "hazard":
@@ -362,6 +362,20 @@ func build_diorama(map_data: Dictionary, tile_overrides: Dictionary) -> void:
 				"drop_zone":
 					_build_drop_zone_pad(props_root, wp)
 
+	# Freestanding Gothic pedestal braziers near flanks for warm-vs-cool contrast
+	var flank_spots: Array[Vector2i] = [Vector2i(1, 1), Vector2i(16, 1), Vector2i(1, 12), Vector2i(16, 12)]
+	for fpos: Vector2i in flank_spots:
+		if brazier_count >= max_brazier_lights:
+			break
+		var fkind: String = TacticalPathfinder.get_tile_kind(map_data, tile_overrides, fpos)
+		if fkind == "chasm" or fkind == "floor":
+			var felev: int = TacticalPathfinder.get_elevation(map_data, fpos)
+			var fwp: Vector3 = GameData.grid_to_world(fpos, felev)
+			if fkind == "chasm":
+				fwp.y = 0.0
+			_build_freestanding_brazier(props_root, fwp, pal["brazier_col"] as Color)
+			brazier_count += 1
+
 
 func _setup_environment_and_lights(pal: Dictionary) -> void:
 	var we: WorldEnvironment = WorldEnvironment.new()
@@ -381,23 +395,44 @@ func _setup_environment_and_lights(pal: Dictionary) -> void:
 	env.ambient_light_energy = float(pal.get("ambient_energy", 0.74))
 	env.ambient_light_sky_contribution = 0.24
 	var is_web_env: bool = OS.has_feature("web")
+	var is_forward_plus: bool = (not is_web_env) and (RenderingServer.get_current_rendering_method() != "gl_compatibility")
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.12 if is_web_env else 1.08
+	env.tonemap_exposure = 1.12 if is_web_env else 1.06
+	env.tonemap_white = 6.5
 
 	env.glow_enabled = true
-	env.glow_intensity = 0.34 if is_web_env else 0.44
-	env.glow_strength = 0.84
-	env.glow_bloom = 0.14
-	env.glow_hdr_threshold = 1.25
+	env.glow_intensity = 0.36 if is_web_env else 0.56
+	env.glow_strength = 0.90
+	env.glow_bloom = 0.16
+	env.glow_hdr_threshold = 1.15
 
-	env.ssao_enabled = not is_web_env
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 1.55
+	env.ssao_enabled = is_forward_plus
+	env.ssao_radius = 1.35
+	env.ssao_intensity = 2.15
+	env.ssao_power = 1.6
 
-	env.fog_enabled = true
-	env.fog_light_color = pal["fog"] as Color
-	env.fog_density = 0.0065
-	env.fog_sky_affect = 0.36
+	env.ssil_enabled = is_forward_plus
+	env.ssil_radius = 3.5
+	env.ssil_intensity = 0.72
+
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.08
+
+	var fog_col: Color = pal["fog"] as Color
+	env.volumetric_fog_enabled = is_forward_plus
+	if is_forward_plus:
+		env.volumetric_fog_density = 0.014
+		env.volumetric_fog_albedo = fog_col.lightened(0.32)
+		env.volumetric_fog_emission = fog_col * 0.32
+		env.volumetric_fog_emission_energy = 0.32
+		env.volumetric_fog_length = 72.0
+		env.fog_enabled = false
+	else:
+		env.fog_enabled = true
+		env.fog_light_color = fog_col
+		env.fog_density = 0.0075
+		env.fog_sky_affect = 0.36
 
 	we.environment = env
 	add_child(we)
@@ -408,7 +443,7 @@ func _setup_environment_and_lights(pal: Dictionary) -> void:
 	key_light.light_energy = float(pal.get("key_energy", 1.60))
 	key_light.rotation_degrees = Vector3(-48.0, 38.0, 0.0)
 	key_light.shadow_enabled = true
-	key_light.shadow_blur = 1.6
+	key_light.shadow_blur = 1.25
 	key_light.directional_shadow_max_distance = 75.0
 	add_child(key_light)
 
@@ -474,13 +509,51 @@ func _build_distant_ruins_backdrop(pal: Dictionary) -> void:
 	bg_root.name = "DistantGothicRuins"
 	add_child(bg_root)
 
+	var fc: Color = pal["fog"] as Color
+
+	# Continuous atmospheric outer terrain skirt melting into volumetric mist
+	var skirt: MeshInstance3D = MeshInstance3D.new()
+	var skm: PlaneMesh = PlaneMesh.new()
+	skm.size = Vector2(120.0, 120.0)
+	skirt.mesh = skm
+	var skmat: StandardMaterial3D = StandardMaterial3D.new()
+	skmat.albedo_color = Color(fc.r * 1.15, fc.g * 1.10, fc.b * 1.08, 1.0)
+	skmat.roughness = 0.96
+	skmat.metallic = 0.04
+	skirt.material_override = skmat
+	skirt.position = Vector3(0.0, -1.55, 0.0)
+	skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bg_root.add_child(skirt)
+
+	# Low outer ruined gothic masonry buttress walls melting into volumetric mist
+	var outer_wall_mat: Material = _wall_mat.duplicate() if _wall_mat != null else StandardMaterial3D.new()
+	if outer_wall_mat is StandardMaterial3D:
+		(outer_wall_mat as StandardMaterial3D).albedo_color = Color(0.50, 0.46, 0.44, 1.0)
+	var buttress_coords: Array[Dictionary] = [
+		{"pos": Vector3(-23.0, -0.8, -12.0), "size": Vector3(2.8, 3.0, 8.5)},
+		{"pos": Vector3(23.0, -0.7, -10.5), "size": Vector3(2.8, 3.4, 9.0)},
+		{"pos": Vector3(-22.0, -0.9, 11.5), "size": Vector3(3.0, 2.8, 7.5)},
+		{"pos": Vector3(22.0, -0.9, 11.5), "size": Vector3(3.0, 3.0, 7.5)},
+		{"pos": Vector3(-11.0, -0.7, -19.2), "size": Vector3(9.5, 3.6, 2.8)},
+		{"pos": Vector3(11.0, -0.8, -19.2), "size": Vector3(9.0, 3.2, 2.8)},
+		{"pos": Vector3(0.0, -0.6, -20.2), "size": Vector3(7.0, 4.2, 3.2)}
+	]
+	for bcfg: Dictionary in buttress_coords:
+		var bw: MeshInstance3D = MeshInstance3D.new()
+		var bbm: BoxMesh = BoxMesh.new()
+		bbm.size = bcfg["size"] as Vector3
+		bw.mesh = bbm
+		bw.material_override = outer_wall_mat
+		bw.position = bcfg["pos"] as Vector3
+		bw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bg_root.add_child(bw)
+
 	# Horizon mist deck beneath the floating diorama plinth
 	var mist_plane: MeshInstance3D = MeshInstance3D.new()
 	var mp: PlaneMesh = PlaneMesh.new()
 	mp.size = Vector2(180.0, 180.0)
 	mist_plane.mesh = mp
 	var mmat: StandardMaterial3D = StandardMaterial3D.new()
-	var fc: Color = pal["fog"] as Color
 	mmat.albedo_color = Color(fc.r * 0.9, fc.g * 0.9, fc.b * 0.9, 1.0)
 	mmat.roughness = 1.0
 	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -669,16 +742,117 @@ func _build_auto_stairs(parent: Node3D, map_data: Dictionary, tile_overrides: Di
 			var step_root: Node3D = Node3D.new()
 			step_root.position = wp + dir3 * 0.84
 			step_root.rotation.y = atan2(dir3.x, dir3.z)
-			for s: int in range(3):
-				var frac: float = float(s + 1) / 3.0
+			for s: int in range(4):
+				var frac: float = float(s + 1) / 4.0
 				var sm: MeshInstance3D = MeshInstance3D.new()
 				var bm: BoxMesh = BoxMesh.new()
-				bm.size = Vector3(1.22, ELEV_STEP * (1.0 - frac * 0.72), 0.34)
+				bm.size = Vector3(1.24, ELEV_STEP * (1.0 - frac * 0.78), 0.28)
 				sm.mesh = bm
 				sm.material_override = mat
-				sm.position = Vector3(0.0, -ELEV_STEP * frac * 0.48, 0.16 + float(s) * 0.14)
+				sm.position = Vector3(0.0, -ELEV_STEP * frac * 0.48, 0.14 + float(s) * 0.12)
 				step_root.add_child(sm)
+			# Architectural dark-bronze/iron stepped side balustrades
+			for sx: float in [-0.66, 0.66]:
+				var rail_hi: MeshInstance3D = MeshInstance3D.new()
+				var rhm: BoxMesh = BoxMesh.new()
+				rhm.size = Vector3(0.11, 0.34, 0.56)
+				rail_hi.mesh = rhm
+				rail_hi.material_override = _iron_mat
+				rail_hi.position = Vector3(sx, -ELEV_STEP * 0.06, 0.24)
+				step_root.add_child(rail_hi)
+				var cap_hi: MeshInstance3D = MeshInstance3D.new()
+				var chm: BoxMesh = BoxMesh.new()
+				chm.size = Vector3(0.14, 0.06, 0.58)
+				cap_hi.mesh = chm
+				cap_hi.material_override = _gold_mat
+				cap_hi.position = Vector3(sx, -ELEV_STEP * 0.06 + 0.18, 0.24)
+				step_root.add_child(cap_hi)
+				var rail_lo: MeshInstance3D = MeshInstance3D.new()
+				var rlm: BoxMesh = BoxMesh.new()
+				rlm.size = Vector3(0.11, 0.28, 0.36)
+				rail_lo.mesh = rlm
+				rail_lo.material_override = _iron_mat
+				rail_lo.position = Vector3(sx, -ELEV_STEP * 0.42, 0.56)
+				step_root.add_child(rail_lo)
 			parent.add_child(step_root)
+
+
+func _build_freestanding_brazier(parent: Node3D, wp: Vector3, fire_col: Color) -> void:
+	var node: Node3D = Node3D.new()
+	node.position = wp
+	var ped: MeshInstance3D = MeshInstance3D.new()
+	var pm: CylinderMesh = CylinderMesh.new()
+	pm.top_radius = 0.26
+	pm.bottom_radius = 0.36
+	pm.height = 1.05
+	pm.radial_segments = 8
+	ped.mesh = pm
+	ped.material_override = _wall_mat
+	ped.position = Vector3(0.0, 0.525, 0.0)
+	node.add_child(ped)
+
+	var bowl: MeshInstance3D = MeshInstance3D.new()
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = 0.40
+	cm.bottom_radius = 0.18
+	cm.height = 0.24
+	cm.radial_segments = 8
+	bowl.mesh = cm
+	bowl.material_override = _gold_mat
+	bowl.position = Vector3(0.0, 1.14, 0.0)
+	node.add_child(bowl)
+
+	var flame_gp: GPUParticles3D = GPUParticles3D.new()
+	flame_gp.amount = 14
+	flame_gp.lifetime = 0.72
+	flame_gp.preprocess = 0.5
+	flame_gp.position = Vector3(0.0, 1.28, 0.0)
+	var fpm: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	fpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	fpm.emission_sphere_radius = 0.16
+	fpm.direction = Vector3(0, 1, 0)
+	fpm.spread = 18.0
+	fpm.initial_velocity_min = 0.65
+	fpm.initial_velocity_max = 1.45
+	fpm.gravity = Vector3(0, 0.35, 0)
+	fpm.scale_min = 0.36
+	fpm.scale_max = 0.72
+	var grad: Gradient = Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	grad.colors = PackedColorArray([
+		Color(1.0, 0.94, 0.68, 0.95),
+		Color(fire_col.r, fire_col.g, fire_col.b, 0.80),
+		Color(fire_col.r * 0.4, fire_col.g * 0.2, fire_col.b * 0.1, 0.0)
+	])
+	var gtex: GradientTexture1D = GradientTexture1D.new()
+	gtex.gradient = grad
+	fpm.color_ramp = gtex
+	flame_gp.process_material = fpm
+	var fqm: QuadMesh = QuadMesh.new()
+	fqm.size = Vector2(1.0, 1.0)
+	var fmat: StandardMaterial3D = StandardMaterial3D.new()
+	fmat.albedo_texture = _soft_puff_tex
+	fmat.vertex_color_use_as_albedo = true
+	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	fmat.billboard_keep_scale = true
+	fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	flame_gp.draw_pass_1 = fqm
+	flame_gp.material_override = fmat
+	flame_gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(flame_gp)
+
+	var fl: OmniLight3D = OmniLight3D.new()
+	fl.light_color = fire_col
+	fl.light_energy = 2.4
+	fl.omni_range = 8.4
+	fl.shadow_enabled = false
+	fl.position = Vector3(0.0, 1.65, 0.0)
+	node.add_child(fl)
+	_flicker_lights.append({"light": fl, "base": 2.4, "phase": randf_range(0.0, TAU)})
+	parent.add_child(node)
 
 
 func _add_floor_micro_scatter(parent: Node3D, wp: Vector3, rng: RandomNumberGenerator) -> void:
@@ -993,15 +1167,41 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 		wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(wall)
 
-		# Solid beveled stone-steel cap resting flush directly on top of wall
+		# Solid beveled bronze-trimmed stone cap resting flush directly on top of wall
 		var lip: MeshInstance3D = MeshInstance3D.new()
 		var lm: BoxMesh = BoxMesh.new()
-		lm.size = Vector3(1.52, 0.08, 0.44)
+		lm.size = Vector3(1.54, 0.09, 0.46)
 		lip.mesh = lm
-		lip.material_override = _wall_mat
+		lip.material_override = _gold_mat
 		lip.position = Vector3(0.0, 0.56, -0.04)
 		lip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(lip)
+
+		# Subtle warm recessed grate slit on barricade front face
+		var slit: MeshInstance3D = MeshInstance3D.new()
+		var slm: BoxMesh = BoxMesh.new()
+		slm.size = Vector3(0.84, 0.06, 0.04)
+		slit.mesh = slm
+		var slmat: StandardMaterial3D = StandardMaterial3D.new()
+		slmat.albedo_color = Color(1.0, 0.48, 0.14)
+		slmat.emission_enabled = true
+		slmat.emission = Color(1.0, 0.48, 0.14)
+		slmat.emission_energy_multiplier = 1.6
+		slit.material_override = slmat
+		slit.position = Vector3(0.0, 0.38, 0.145)
+		slit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(slit)
+
+		# Flanking military supply crate
+		var crate: MeshInstance3D = MeshInstance3D.new()
+		var crm: BoxMesh = BoxMesh.new()
+		crm.size = Vector3(0.26, 0.24, 0.26)
+		crate.mesh = crm
+		crate.material_override = _iron_mat
+		crate.position = Vector3(0.62, 0.12, 0.30)
+		crate.rotation_degrees = Vector3(0.0, 14.0, 0.0)
+		crate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(crate)
 
 		# Weathered sandbag bolsters resting cleanly against the front base
 		for bx: float in [-0.46, 0.0, 0.46]:
@@ -1827,15 +2027,32 @@ func sync_dynamic_props(engine: BattleEngine) -> void:
 
 func _process(dt: float) -> void:
 	_time += dt
-	for sn: Node3D in _spin_nodes:
-		if sn != null and is_instance_valid(sn):
-			sn.rotation.y += dt * 1.15
-	for b: Dictionary in _bob_nodes:
-		var bn: Node3D = b["node"] as Node3D
-		if bn != null and is_instance_valid(bn):
-			bn.position.y = float(b["base_y"]) + sin(_time * 2.2 + float(b["phase"])) * 0.12
-	for entry: Dictionary in _flicker_lights:
-		var l: OmniLight3D = entry["light"] as OmniLight3D
-		if l != null and is_instance_valid(l):
+	var i_spin: int = _spin_nodes.size() - 1
+	while i_spin >= 0:
+		var sn_var: Variant = _spin_nodes[i_spin]
+		if not is_instance_valid(sn_var):
+			_spin_nodes.remove_at(i_spin)
+		else:
+			(sn_var as Node3D).rotation.y += dt * 1.15
+		i_spin -= 1
+
+	var i_bob: int = _bob_nodes.size() - 1
+	while i_bob >= 0:
+		var b: Dictionary = _bob_nodes[i_bob]
+		var bn_var: Variant = b.get("node", null)
+		if not is_instance_valid(bn_var):
+			_bob_nodes.remove_at(i_bob)
+		else:
+			(bn_var as Node3D).position.y = float(b["base_y"]) + sin(_time * 2.2 + float(b["phase"])) * 0.12
+		i_bob -= 1
+
+	var i_light: int = _flicker_lights.size() - 1
+	while i_light >= 0:
+		var entry: Dictionary = _flicker_lights[i_light]
+		var l_var: Variant = entry.get("light", null)
+		if not is_instance_valid(l_var):
+			_flicker_lights.remove_at(i_light)
+		else:
 			var ph: float = float(entry["phase"])
-			l.light_energy = float(entry["base"]) * (0.86 + 0.14 * sin(_time * 7.2 + ph) + 0.08 * cos(_time * 13.5 + ph * 2.0))
+			(l_var as OmniLight3D).light_energy = float(entry["base"]) * (0.86 + 0.14 * sin(_time * 7.2 + ph) + 0.08 * cos(_time * 13.5 + ph * 2.0))
+		i_light -= 1

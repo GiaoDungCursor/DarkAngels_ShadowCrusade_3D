@@ -27,6 +27,7 @@ func _ready() -> void:
 	_build_living_backdrop()
 	_build_scrim()
 	_build_atmospheric_vfx()
+	_build_campaign_pill()
 	_build_title_column()
 	_build_corner_footer()
 	_build_modals()
@@ -191,111 +192,210 @@ func _build_atmospheric_vfx() -> void:
 	add_child(_vfx_overlay)
 
 
+func _build_campaign_pill() -> void:
+	var has_save: bool = false
+	var rp: int = 120
+	var stars: int = 0
+	var op_idx: int = 0
+	if has_node("/root/CampaignManager"):
+		var cm: Node = get_node("/root/CampaignManager")
+		has_save = bool(cm.get("has_save"))
+		rp = int(cm.get("requisition_points"))
+		stars = int(cm.call("get_total_stars"))
+		op_idx = int(cm.get("pending_mission_index"))
+
+	var pill: PanelContainer = PanelContainer.new()
+	pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	pill.offset_left = -330
+	pill.offset_right = -18
+	pill.offset_top = 20
+	pill.offset_bottom = 56
+	var psb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.78, 8, 1)
+	psb.content_margin_left = 14
+	psb.content_margin_right = 14
+	psb.content_margin_top = 5
+	psb.content_margin_bottom = 5
+	pill.add_theme_stylebox_override("panel", psb)
+	add_child(pill)
+
+	var lbl: Label = Label.new()
+	var romans: Array[String] = ["I", "II", "III", "IV"]
+	var roman: String = romans[clampi(op_idx, 0, 3)]
+	if has_save:
+		lbl.text = "OP %s  •  STARS %d/12  •  %d RP" % [roman, stars, rp]
+	else:
+		lbl.text = "READY FOR DEPLOYMENT  •  CALIBAN ECHO"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT if not has_save else GothicStyle.GOLD_BRIGHT)
+	pill.add_child(lbl)
+
+
 func _build_title_column() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	margin.custom_minimum_size = Vector2(460, 0)
-	margin.add_theme_constant_override("margin_left", 68)
-	margin.add_theme_constant_override("margin_top", 72)
-	margin.add_theme_constant_override("margin_bottom", 68)
+	margin.custom_minimum_size = Vector2(430, 0)
+	margin.add_theme_constant_override("margin_left", 54)
+	margin.add_theme_constant_override("margin_top", 60)
+	margin.add_theme_constant_override("margin_bottom", 84)
 	add_child(margin)
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 10)
+	col.add_theme_constant_override("separation", 6)
 	margin.add_child(col)
 
 	var emblem: Label = Label.new()
 	emblem.text = "I ST LEGION  •  INNER CIRCLE"
+	emblem.add_theme_font_override("font", GothicStyle.get_header_font())
 	emblem.add_theme_font_size_override("font_size", 11)
-	emblem.add_theme_color_override("font_color", GothicStyle.GOLD)
+	emblem.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 	col.add_child(emblem)
 
 	var main_title: Label = Label.new()
 	main_title.text = "DARK ANGELS"
+	main_title.add_theme_font_override("font", GothicStyle.get_header_font())
 	main_title.add_theme_font_size_override("font_size", 52)
 	main_title.add_theme_color_override("font_color", GothicStyle.IVORY)
-	main_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
+	main_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.96))
 	main_title.add_theme_constant_override("shadow_offset_y", 4)
 	main_title.add_theme_constant_override("shadow_offset_x", 2)
 	col.add_child(main_title)
 
 	var sub_title: Label = Label.new()
 	sub_title.text = "SHADOW CRUSADE"
-	sub_title.add_theme_font_size_override("font_size", 28)
+	sub_title.add_theme_font_override("font", GothicStyle.get_header_font())
+	sub_title.add_theme_font_size_override("font_size", 24)
 	sub_title.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
-	sub_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+	sub_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.94))
 	sub_title.add_theme_constant_override("shadow_offset_y", 2)
 	col.add_child(sub_title)
 
 	var tagline: Label = Label.new()
-	tagline.text = "CALIBAN ECHO SECTOR • 3D TACTICAL COMMAND"
-	tagline.add_theme_font_size_override("font_size", 11)
-	tagline.add_theme_color_override("font_color", Color(0.56, 0.84, 0.66, 0.92))
+	tagline.text = "CALIBAN ECHO SECTOR  •  3D TACTICAL COMMAND"
+	tagline.add_theme_font_size_override("font_size", 10)
+	tagline.add_theme_color_override("font_color", Color(0.70, 0.86, 0.90, 0.88))
 	col.add_child(tagline)
 
-	var spacer_div: Control = Control.new()
-	spacer_div.custom_minimum_size = Vector2(0, 6)
-	col.add_child(spacer_div)
-	var div: ColorRect = GothicStyle.make_divider(GothicStyle.GOLD, 2)
-	div.custom_minimum_size = Vector2(280, 2)
-	div.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(div)
-	var spacer_btn: Control = Control.new()
-	spacer_btn.custom_minimum_size = Vector2(0, 12)
-	col.add_child(spacer_btn)
+	var sp1: Control = Control.new()
+	sp1.custom_minimum_size = Vector2(0, 8)
+	col.add_child(sp1)
+
+	# Sleek gothic diamond hairline divider
+	var div_row: HBoxContainer = HBoxContainer.new()
+	div_row.custom_minimum_size = Vector2(310, 8)
+	div_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	div_row.add_theme_constant_override("separation", 6)
+	div_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var d_l: ColorRect = ColorRect.new()
+	d_l.custom_minimum_size = Vector2(130, 1)
+	d_l.color = Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.72)
+	d_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var d_mid: ColorRect = ColorRect.new()
+	d_mid.custom_minimum_size = Vector2(7, 7)
+	d_mid.color = GothicStyle.GOLD_BRIGHT
+	d_mid.rotation = deg_to_rad(45.0)
+	d_mid.pivot_offset = Vector2(3.5, 3.5)
+	d_mid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var d_r: ColorRect = ColorRect.new()
+	d_r.custom_minimum_size = Vector2(150, 1)
+	d_r.color = Color(GothicStyle.GOLD.r, GothicStyle.GOLD.g, GothicStyle.GOLD.b, 0.65)
+	d_r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	div_row.add_child(d_l)
+	div_row.add_child(d_mid)
+	div_row.add_child(d_r)
+	col.add_child(div_row)
+
+	var sp2: Control = Control.new()
+	sp2.custom_minimum_size = Vector2(0, 16)
+	col.add_child(sp2)
 
 	var btn_box: VBoxContainer = VBoxContainer.new()
-	btn_box.custom_minimum_size = Vector2(290, 0)
+	btn_box.custom_minimum_size = Vector2(300, 0)
 	btn_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	btn_box.add_theme_constant_override("separation", 9)
+	btn_box.add_theme_constant_override("separation", 8)
 	col.add_child(btn_box)
 
 	var has_save: bool = false
 	if has_node("/root/CampaignManager"):
 		has_save = bool(get_node("/root/CampaignManager").get("has_save"))
 
-	_continue_btn = _make_menu_button("CONTINUE CRUSADE", true, false)
+	_continue_btn = Button.new()
+	_continue_btn.text = "CONTINUE CRUSADE"
+	_continue_btn.custom_minimum_size = Vector2(300, 48)
 	_continue_btn.visible = has_save
+	GothicStyle.apply_chamfer_button_theme(_continue_btn, true, false, 15)
 	_continue_btn.pressed.connect(_on_continue_pressed)
 	btn_box.add_child(_continue_btn)
 
-	var new_btn: Button = _make_menu_button("NEW CRUSADE", not has_save, false)
+	var new_btn: Button = Button.new()
+	new_btn.text = "NEW CRUSADE"
+	if not has_save:
+		new_btn.custom_minimum_size = Vector2(300, 48)
+		GothicStyle.apply_chamfer_button_theme(new_btn, true, false, 15)
+	else:
+		new_btn.custom_minimum_size = Vector2(280, 38)
+		GothicStyle.apply_sleek_rail_button(new_btn, 14, GothicStyle.GOLD_BRIGHT)
 	new_btn.pressed.connect(_on_new_crusade_pressed)
 	btn_box.add_child(new_btn)
 
-	var skirmish_btn: Button = _make_menu_button("SKIRMISH BATTLE", false, false)
+	var gap_after_cta: Control = Control.new()
+	gap_after_cta.custom_minimum_size = Vector2(0, 4)
+	btn_box.add_child(gap_after_cta)
+
+	var skirmish_btn: Button = Button.new()
+	skirmish_btn.text = "SKIRMISH BATTLE"
+	skirmish_btn.custom_minimum_size = Vector2(280, 38)
+	GothicStyle.apply_sleek_rail_button(skirmish_btn, 14, GothicStyle.ICE_CYAN_BRIGHT)
 	skirmish_btn.pressed.connect(_on_skirmish_pressed)
 	btn_box.add_child(skirmish_btn)
 
-	var armory_btn: Button = _make_menu_button("RELIC ARMORY", false, false)
+	var armory_btn: Button = Button.new()
+	armory_btn.text = "RELIC ARMORY"
+	armory_btn.custom_minimum_size = Vector2(280, 38)
+	GothicStyle.apply_sleek_rail_button(armory_btn, 14, GothicStyle.ICE_CYAN_BRIGHT)
 	armory_btn.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		_armory.open()
 	)
 	btn_box.add_child(armory_btn)
 
-	var codex_btn: Button = _make_menu_button("CODEX", false, false)
+	var codex_btn: Button = Button.new()
+	codex_btn.text = "LIBRARIUM CODEX"
+	codex_btn.custom_minimum_size = Vector2(280, 38)
+	GothicStyle.apply_sleek_rail_button(codex_btn, 14, GothicStyle.ICE_CYAN_BRIGHT)
 	codex_btn.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		_codex.open("lore")
 	)
 	btn_box.add_child(codex_btn)
 
-	var settings_btn: Button = _make_menu_button("SETTINGS", false, false)
+	var settings_btn: Button = Button.new()
+	settings_btn.text = "COMMAND SETTINGS"
+	settings_btn.custom_minimum_size = Vector2(280, 38)
+	GothicStyle.apply_sleek_rail_button(settings_btn, 14, GothicStyle.ICE_CYAN_BRIGHT)
 	settings_btn.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		_settings.open()
 	)
 	btn_box.add_child(settings_btn)
 
-	var exit_btn: Button = _make_menu_button("EXIT", false, true)
-	exit_btn.visible = not OS.has_feature("web")
-	exit_btn.pressed.connect(func() -> void:
-		GothicStyle.play_click_safe(self)
-		get_tree().quit()
-	)
-	btn_box.add_child(exit_btn)
+	# Tucked standalone EXIT button in bottom-left corner
+	if not OS.has_feature("web"):
+		var exit_btn: Button = Button.new()
+		exit_btn.text = "EXIT GAME"
+		exit_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		exit_btn.offset_left = 72
+		exit_btn.offset_right = 186
+		exit_btn.offset_top = -54
+		exit_btn.offset_bottom = -20
+		GothicStyle.apply_chamfer_button_theme(exit_btn, false, true, 10)
+		exit_btn.pressed.connect(func() -> void:
+			GothicStyle.play_click_safe(self)
+			get_tree().quit()
+		)
+		add_child(exit_btn)
 
 
 func _publish_playtest_state() -> void:
@@ -357,16 +457,23 @@ func _play_menu_music() -> void:
 		get_node("/root/AudioManager").call("play_menu_music")
 
 
+func _go_scene(path: String, title: String, hold: bool = false) -> void:
+	if has_node("/root/SceneTransition"):
+		get_node("/root/SceneTransition").call("transition_to_scene", path, title, hold)
+	else:
+		get_tree().change_scene_to_file(path)
+
+
 func _on_continue_pressed() -> void:
 	GothicStyle.play_click_safe(self)
-	get_tree().change_scene_to_file("res://scenes/war_room.tscn")
+	_go_scene("res://scenes/war_room.tscn", "ENTERING WAR ROOM...")
 
 
 func _on_new_crusade_pressed() -> void:
 	GothicStyle.play_click_safe(self)
 	if has_node("/root/CampaignManager"):
 		get_node("/root/CampaignManager").call("new_crusade")
-	get_tree().change_scene_to_file("res://scenes/war_room.tscn")
+	_go_scene("res://scenes/war_room.tscn", "INITIALIZING CRUSADE...")
 
 
 func _on_skirmish_pressed() -> void:
@@ -375,20 +482,34 @@ func _on_skirmish_pressed() -> void:
 		var cm: Node = get_node("/root/CampaignManager")
 		cm.set("pending_mission_index", 0)
 		cm.set("pending_drop_zone", Vector2i(2, 6))
-	get_tree().change_scene_to_file("res://scenes/battlefield.tscn")
+	_go_scene("res://scenes/battlefield.tscn", "ORBITAL INSERTION...", true)
 
 
 func _check_qa_capture() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if not args.has("--qa-capture-menu"):
+	var out_dir: String = "C:/Users/Admin/.gemini/antigravity/brain/f4f34b2f-8bc9-4728-a487-1e1dcefbf91f/qa_captures"
+	if args.has("--qa-capture-armory"):
+		DirAccess.make_dir_recursive_absolute(out_dir)
+		_armory.open("azrael_varro")
+		await get_tree().create_timer(1.1).timeout
+		await RenderingServer.frame_post_draw
+		var img_a: Image = get_viewport().get_texture().get_image()
+		if img_a != null:
+			var p_a: String = out_dir + "/qa_armory_3d.png"
+			img_a.save_png(p_a)
+			print("QA_SAVED: ", p_a)
+		get_tree().quit(0)
 		return
+	if not args.has("--qa-capture-menu") and not args.has("--qa-capture-menu-v2"):
+		return
+	DirAccess.make_dir_recursive_absolute(out_dir)
 	await get_tree().create_timer(0.85).timeout
 	await RenderingServer.frame_post_draw
 	var img: Image = get_viewport().get_texture().get_image()
 	if img != null:
-		DirAccess.make_dir_recursive_absolute(QA_OUTPUT_PATH.get_base_dir())
-		var err: Error = img.save_png(QA_OUTPUT_PATH)
-		print("QA Menu Capture saved (%s): err=%d" % [QA_OUTPUT_PATH, err])
+		var out_p: String = (out_dir + "/qa_main_menu_v2.png") if args.has("--qa-capture-menu-v2") else QA_OUTPUT_PATH
+		var err: Error = img.save_png(out_p)
+		print("QA Menu Capture saved (%s): err=%d" % [out_p, err])
 	get_tree().quit(0)
 
 

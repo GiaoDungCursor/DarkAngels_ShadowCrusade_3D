@@ -4,42 +4,70 @@ extends CanvasLayer
 var _engine: BattleEngine = null
 var _camera_rig: Node = null
 
-var _op_label: Label
+# Zone 1: Top-Left Objective Ribbon
+var _obj_title_lbl: Label
+var _obj_counter_lbl: Label
+var _obj_chevron_btn: Button
+var _obj_detail_panel: PanelContainer
+var _obj_detail_expanded: bool = false
+var _obj_badges_vbox: VBoxContainer
 var _diff_btn: Button
-var _phase_pill: PanelContainer
-var _phase_lbl: Label
+
+# Zone 2: Top-Center Circular Threat / Warp Surge Medallion
+var _medallion_panel: PanelContainer
+var _threat_pct_lbl: Label
+var _turn_sub_lbl: Label
 var _cp_lbl: Label
-var _obj_hbox: HBoxContainer
 
-var _squad_vbox: VBoxContainer
+# Zone 3: Top-Right Utility Icon Strip + END TURN
+var _intel_drawer_btn: Button
 var _reserve_toggle_btn: Button
-var _reserve_drawer: VBoxContainer
-var _reserve_expanded: bool = true
-
-var _intel_toggle_btn: Button
-var _intel_panel: PanelContainer
-var _intel_expanded: bool = true
+var _reserve_popover: PanelContainer
+var _reserve_vbox: VBoxContainer
+var _reserve_open: bool = false
+var _intel_popover: PanelContainer
+var _intel_open: bool = false
 var _intel_vbox: VBoxContainer
 var _log_vbox: VBoxContainer
 var _log_scroll: ScrollContainer
-
-var _dock_portrait: TextureRect
-var _dock_name_lbl: Label
-var _dock_stats_lbl: Label
-var _dock_ap_hbox: HBoxContainer
-var _dock_actions_hbox: HBoxContainer
 var _end_turn_btn: Button
 
+# Zone 4: Mid-Left Compact Squad Rail
+var _squad_vbox: VBoxContainer
+
+# Zone 5: Bottom-Left Heroic Active Hero Card (with portrait overflow)
+var _hero_portrait_rect: TextureRect
+var _hero_name_lbl: Label
+var _hero_class_lbl: Label
+var _hero_hp_lbl: Label
+var _hero_cp_lbl: Label
+var _hero_ap_lbl: Label
+var _hero_wpn_lbl: Label
+
+# Zone 6: Bottom-Center Contextual Command Dock
+var _dock_mode_lbl: Label
+var _dock_desc_lbl: Label
+var _dock_actions_hbox: HBoxContainer
+var _hovered_action_title: String = ""
+var _hovered_action_desc: String = ""
+
+# Zone 7: Bottom-Right Compact Enemy Roster Rail
+var _enemy_boss_card: PanelContainer
+var _enemy_boss_name_lbl: Label
+var _enemy_boss_meta_lbl: Label
+var _enemy_list_vbox: VBoxContainer
+
+# Overlays & Banners
 var _banner_panel: PanelContainer
 var _banner_lbl: Label
 var _banner_tween: Tween = null
-
 var _toast_panel: PanelContainer = null
 var _toast_lbl: Label = null
 var _toast_tween: Tween = null
+var _fade_tween: Tween = null
 
 var _end_turn_highlight: bool = false
-var _end_turn_default_style: StyleBoxFlat = null
+var _end_turn_default_style: StyleBoxTexture = null
 var _end_turn_pulse_style: StyleBoxFlat = null
 var _pulse_time: float = 0.0
 var _onboarding_shown: bool = false
@@ -65,9 +93,9 @@ func _process(delta: float) -> void:
 	if _end_turn_highlight and _end_turn_btn != null and _end_turn_pulse_style != null and not _end_turn_btn.disabled:
 		_pulse_time += delta
 		var w: float = 0.5 + 0.5 * sin(_pulse_time * 5.8)
-		_end_turn_pulse_style.border_color = Color(0.88, 0.64, 0.14).lerp(Color(1.0, 0.94, 0.42), w)
-		_end_turn_pulse_style.bg_color = Color(0.14, 0.22, 0.09, 0.94).lerp(Color(0.28, 0.30, 0.08, 0.98), w * 0.7)
-		_end_turn_btn.add_theme_color_override("font_color", Color(1.0, 0.90, 0.45).lerp(Color(1.0, 0.98, 0.80), w))
+		_end_turn_pulse_style.border_color = GothicStyle.ICE_CYAN.lerp(GothicStyle.GOLD_BRIGHT, w)
+		_end_turn_pulse_style.bg_color = Color(0.06, 0.24, 0.34, 0.94).lerp(Color(0.24, 0.30, 0.10, 0.98), w * 0.65)
+		_end_turn_btn.add_theme_color_override("font_color", Color(0.86, 0.98, 1.0).lerp(GothicStyle.GOLD_BRIGHT, w))
 
 
 func setup(engine: BattleEngine, camera_rig: Node) -> void:
@@ -80,8 +108,6 @@ func setup(engine: BattleEngine, camera_rig: Node) -> void:
 			_engine.log_added.connect(_on_log_added)
 		if not _engine.phase_changed.is_connected(_on_phase_changed):
 			_engine.phase_changed.connect(_on_phase_changed)
-		if not _engine.mission_ended.is_connected(show_mission_result):
-			_engine.mission_ended.connect(show_mission_result)
 		if not _engine.vfx_triggered.is_connected(_on_vfx_toast_check):
 			_engine.vfx_triggered.connect(_on_vfx_toast_check)
 		if _engine.has_signal("pod_activated") and not _engine.pod_activated.is_connected(_on_pod_activated):
@@ -92,7 +118,16 @@ func setup(engine: BattleEngine, camera_rig: Node) -> void:
 	var qa_mode: bool = "--qa-capture" in OS.get_cmdline_user_args()
 	if not qa_mode and not _onboarding_shown and _engine != null and _engine.turn_number == 1 and _engine.phase == "squad":
 		_onboarding_shown = true
-		show_action_toast("3 AP • 100% HIT! Break STUN bars to EXECUTE (+1 Squad AP) • [K] Force Strike • [T] Aegis Shield", false, 5.2)
+		show_action_toast("3 AP • 100% HIT! Break STUN bars to EXECUTE (+1 Squad AP) • [K] Force Strike • [T] Aegis", false, 5.2)
+
+
+func set_cinematic_fade(faded: bool) -> void:
+	if _hud_root == null:
+		return
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_hud_root, "modulate:a", 0.0 if faded else 1.0, 0.24)
 
 
 func _build_hud() -> void:
@@ -101,100 +136,223 @@ func _build_hud() -> void:
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hud_root)
 
-	_build_top_bar()
-	_build_left_squad_rail()
-	_build_right_auspex_panel()
-	_build_bottom_dock()
+	_build_zone1_objective_ribbon()
+	_build_zone2_warp_medallion()
+	_build_zone3_top_right_utility()
+	_build_zone4_squad_rail()
+	_build_zone5_heroic_card()
+	_build_zone6_command_dock()
+	_build_zone7_enemy_roster()
 	_build_phase_banner()
 	_build_action_toast()
 
 
-func _build_top_bar() -> void:
-	var bar_bg: PanelContainer = PanelContainer.new()
-	bar_bg.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	bar_bg.custom_minimum_size = Vector2(0, 48)
-	bar_bg.offset_left = 12
-	bar_bg.offset_right = -12
-	bar_bg.offset_top = 8
-	bar_bg.offset_bottom = 56
-	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.84, GothicStyle.GOLD_DARK, 1, 5, Color(0.03, 0.05, 0.05))
-	sb.content_margin_left = 12
-	sb.content_margin_right = 10
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
-	bar_bg.add_theme_stylebox_override("panel", sb)
-	_hud_root.add_child(bar_bg)
+# ---------- Zone 1: Top-Left Objective Ribbon ----------
+func _build_zone1_objective_ribbon() -> void:
+	var holder: VBoxContainer = VBoxContainer.new()
+	holder.position = Vector2(12, 8)
+	holder.add_theme_constant_override("separation", 4)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(holder)
+
+	var ribbon: PanelContainer = PanelContainer.new()
+	ribbon.custom_minimum_size = Vector2(336, 40)
+	var rsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.86, 10, 2)
+	rsb.content_margin_left = 10
+	rsb.content_margin_right = 10
+	rsb.content_margin_top = 5
+	rsb.content_margin_bottom = 5
+	ribbon.add_theme_stylebox_override("panel", rsb)
+	holder.add_child(ribbon)
 
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar_bg.add_child(row)
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	ribbon.add_child(row)
 
-	# Operation Name
-	_op_label = Label.new()
-	_op_label.text = "I. ASHEN LANDING"
-	_op_label.add_theme_font_override("font", GothicStyle.get_header_font())
-	_op_label.add_theme_font_size_override("font_size", 14)
-	_op_label.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
-	row.add_child(_op_label)
+	var step_badge: PanelContainer = PanelContainer.new()
+	step_badge.custom_minimum_size = Vector2(24, 24)
+	step_badge.add_theme_stylebox_override("panel", GothicStyle.make_circle_badge_style(Color(0.05, 0.24, 0.34, 0.96), GothicStyle.ICE_CYAN_BRIGHT, 2))
+	var step_lbl: Label = Label.new()
+	step_lbl.text = "1"
+	step_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	step_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	step_lbl.add_theme_font_size_override("font_size", 11)
+	step_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
+	step_badge.add_child(step_lbl)
+	row.add_child(step_badge)
 
-	# Clickable Difficulty Pill
+	_obj_title_lbl = Label.new()
+	_obj_title_lbl.text = "DESTROY ORK BASTIONS"
+	_obj_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_obj_title_lbl.clip_text = true
+	_obj_title_lbl.add_theme_font_override("font", GothicStyle.get_ui_font())
+	_obj_title_lbl.add_theme_font_size_override("font_size", 12)
+	_obj_title_lbl.add_theme_color_override("font_color", Color(0.92, 0.97, 1.0))
+	row.add_child(_obj_title_lbl)
+
+	_obj_counter_lbl = Label.new()
+	_obj_counter_lbl.text = "0/3"
+	_obj_counter_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_obj_counter_lbl.add_theme_font_size_override("font_size", 13)
+	_obj_counter_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
+	row.add_child(_obj_counter_lbl)
+
+	_obj_chevron_btn = Button.new()
+	_obj_chevron_btn.text = "v"
+	_obj_chevron_btn.tooltip_text = "Toggle Operation Details & Difficulty"
+	_obj_chevron_btn.custom_minimum_size = Vector2(24, 24)
+	_obj_chevron_btn.add_theme_stylebox_override("normal", GothicStyle.make_circle_badge_style(Color(0.05, 0.22, 0.34, 0.95), GothicStyle.ICE_CYAN, 1))
+	_obj_chevron_btn.add_theme_stylebox_override("hover", GothicStyle.make_circle_badge_style(Color(0.10, 0.38, 0.52, 0.98), GothicStyle.ICE_CYAN_BRIGHT, 1))
+	_obj_chevron_btn.add_theme_stylebox_override("pressed", GothicStyle.make_circle_badge_style(Color(0.04, 0.16, 0.24, 0.98), GothicStyle.ICE_CYAN, 2))
+	_obj_chevron_btn.add_theme_font_size_override("font_size", 10)
+	_obj_chevron_btn.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
+	_obj_chevron_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_obj_chevron_btn.pressed.connect(func() -> void:
+		GothicStyle.play_click_safe(self)
+		_obj_detail_expanded = not _obj_detail_expanded
+		_obj_detail_panel.visible = _obj_detail_expanded
+		_obj_chevron_btn.text = "^" if _obj_detail_expanded else "v"
+	)
+	row.add_child(_obj_chevron_btn)
+
+	_obj_detail_panel = PanelContainer.new()
+	_obj_detail_panel.visible = false
+	_obj_detail_panel.custom_minimum_size = Vector2(290, 0)
+	var dsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.GOLD_DARK, 0.90, 8, 1)
+	_obj_detail_panel.add_theme_stylebox_override("panel", dsb)
+	holder.add_child(_obj_detail_panel)
+
+	var dv: VBoxContainer = VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 5)
+	_obj_detail_panel.add_child(dv)
+
+	_obj_badges_vbox = VBoxContainer.new()
+	_obj_badges_vbox.add_theme_constant_override("separation", 4)
+	dv.add_child(_obj_badges_vbox)
+
 	_diff_btn = Button.new()
 	_diff_btn.text = "SCOUT (EASY)"
 	_diff_btn.tooltip_text = "Click to adjust crusade difficulty"
-	_diff_btn.custom_minimum_size = Vector2(96, 24)
+	_diff_btn.custom_minimum_size = Vector2(120, 26)
 	GothicStyle.apply_button_theme(_diff_btn, false, false, 10)
-	var dbs: StyleBoxFlat = _diff_btn.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
-	dbs.content_margin_left = 8
-	dbs.content_margin_right = 8
-	dbs.content_margin_top = 2
-	dbs.content_margin_bottom = 2
-	_diff_btn.add_theme_stylebox_override("normal", dbs)
 	_diff_btn.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		_settings_dlg.open()
 	)
-	row.add_child(_diff_btn)
+	dv.add_child(_diff_btn)
 
-	# Phase Pill
-	_phase_pill = PanelContainer.new()
-	var psb: StyleBoxFlat = GothicStyle.make_panel_style(0.90, GothicStyle.EMERALD_BRIGHT, 1, 3, Color(0.06, 0.18, 0.11))
-	psb.content_margin_left = 9
-	psb.content_margin_right = 9
-	psb.content_margin_top = 3
-	psb.content_margin_bottom = 3
-	_phase_pill.add_theme_stylebox_override("panel", psb)
-	row.add_child(_phase_pill)
-	_phase_lbl = Label.new()
-	_phase_lbl.text = "TURN 1 • SQUAD"
-	_phase_lbl.add_theme_font_size_override("font_size", 11)
-	_phase_lbl.add_theme_color_override("font_color", Color(0.55, 0.98, 0.68))
-	_phase_pill.add_child(_phase_lbl)
 
-	# CP Crystals
+# ---------- Zone 2: Top-Center Circular Warp/Threat Medallion ----------
+func _build_zone2_warp_medallion() -> void:
+	var wrap: CenterContainer = CenterContainer.new()
+	wrap.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	wrap.offset_top = 4
+	wrap.offset_bottom = 104
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(wrap)
+
+	var stack: VBoxContainer = VBoxContainer.new()
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_theme_constant_override("separation", 2)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(stack)
+
+	var cc: CenterContainer = CenterContainer.new()
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(cc)
+
+	_medallion_panel = PanelContainer.new()
+	_medallion_panel.custom_minimum_size = Vector2(76, 76)
+	_medallion_panel.tooltip_text = "Warp Surge / Threat Level & Turn Counter"
+	var msb: StyleBoxFlat = GothicStyle.make_circle_badge_style(Color(0.08, 0.04, 0.13, 0.94), GothicStyle.WARP_VIOLET, 3)
+	msb.shadow_color = Color(GothicStyle.WARP_VIOLET.r, GothicStyle.WARP_VIOLET.g, GothicStyle.WARP_VIOLET.b, 0.45)
+	msb.shadow_size = 8
+	msb.content_margin_left = 4
+	msb.content_margin_right = 4
+	msb.content_margin_top = 4
+	msb.content_margin_bottom = 4
+	_medallion_panel.add_theme_stylebox_override("panel", msb)
+	cc.add_child(_medallion_panel)
+
+	var mv: VBoxContainer = VBoxContainer.new()
+	mv.alignment = BoxContainer.ALIGNMENT_CENTER
+	mv.add_theme_constant_override("separation", -2)
+	mv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_medallion_panel.add_child(mv)
+
+	_threat_pct_lbl = Label.new()
+	_threat_pct_lbl.text = "15%"
+	_threat_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_threat_pct_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_threat_pct_lbl.add_theme_font_size_override("font_size", 19)
+	_threat_pct_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 1.0))
+	mv.add_child(_threat_pct_lbl)
+
+	_turn_sub_lbl = Label.new()
+	_turn_sub_lbl.text = "T1 • SQUAD"
+	_turn_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_turn_sub_lbl.add_theme_font_size_override("font_size", 8)
+	_turn_sub_lbl.add_theme_color_override("font_color", Color(0.80, 0.62, 1.0))
+	mv.add_child(_turn_sub_lbl)
+
+	var cp_cc: CenterContainer = CenterContainer.new()
+	cp_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(cp_cc)
 	var cp_pill: PanelContainer = PanelContainer.new()
-	var cpsb: StyleBoxFlat = GothicStyle.make_panel_style(0.90, GothicStyle.CYAN, 1, 3, Color(0.04, 0.11, 0.16))
-	cpsb.content_margin_left = 9
-	cpsb.content_margin_right = 9
-	cpsb.content_margin_top = 3
-	cpsb.content_margin_bottom = 3
+	var cpsb: StyleBoxFlat = GothicStyle.make_panel_style(0.92, GothicStyle.ICE_CYAN, 1, 10, Color(0.03, 0.10, 0.15))
+	cpsb.content_margin_left = 10
+	cpsb.content_margin_right = 10
+	cpsb.content_margin_top = 1
+	cpsb.content_margin_bottom = 1
 	cp_pill.add_theme_stylebox_override("panel", cpsb)
-	row.add_child(cp_pill)
+	cp_cc.add_child(cp_pill)
 	_cp_lbl = Label.new()
-	_cp_lbl.text = "6/10 CP"
-	_cp_lbl.add_theme_font_size_override("font_size", 12)
-	_cp_lbl.add_theme_color_override("font_color", GothicStyle.CYAN)
+	_cp_lbl.text = "CP 6/10"
+	_cp_lbl.add_theme_font_size_override("font_size", 10)
+	_cp_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 	cp_pill.add_child(_cp_lbl)
 
-	# Compact Objectives strip
-	_obj_hbox = HBoxContainer.new()
-	_obj_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_obj_hbox.add_theme_constant_override("separation", 6)
-	_obj_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(_obj_hbox)
 
-	# Camera / Help / Pause mini buttons
-	var rot_l: Button = _make_mini_icon_btn("<", "Rotate Camera Left [Z]")
+# ---------- Zone 3: Top-Right Utility Icon Strip + END TURN ----------
+func _build_zone3_top_right_utility() -> void:
+	var holder: VBoxContainer = VBoxContainer.new()
+	holder.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	holder.offset_left = -362
+	holder.offset_right = -12
+	holder.offset_top = 8
+	holder.offset_bottom = 420
+	holder.add_theme_constant_override("separation", 6)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(holder)
+
+	var bar: PanelContainer = PanelContainer.new()
+	var bsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.86, 9, 2)
+	bsb.content_margin_left = 8
+	bsb.content_margin_right = 6
+	bsb.content_margin_top = 4
+	bsb.content_margin_bottom = 4
+	bar.add_theme_stylebox_override("panel", bsb)
+	holder.add_child(bar)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	bar.add_child(row)
+
+	_intel_drawer_btn = _make_util_btn("i", "Toggle Vox Combat Log & Tactical Intel [I]", 30)
+	_intel_drawer_btn.pressed.connect(func() -> void:
+		GothicStyle.play_click_safe(self)
+		_intel_open = not _intel_open
+		_intel_popover.visible = _intel_open
+		if _intel_open:
+			_reserve_open = false
+			_reserve_popover.visible = false
+	)
+	row.add_child(_intel_drawer_btn)
+
+	var rot_l: Button = _make_util_btn("<", "Orbit Camera Left [Z]", 28)
 	rot_l.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		if _camera_rig != null and _camera_rig.has_method("orbit"):
@@ -202,7 +360,7 @@ func _build_top_bar() -> void:
 	)
 	row.add_child(rot_l)
 
-	var rot_r: Button = _make_mini_icon_btn(">", "Rotate Camera Right [X]")
+	var rot_r: Button = _make_util_btn(">", "Orbit Camera Right [X]", 28)
 	rot_r.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		if _camera_rig != null and _camera_rig.has_method("orbit"):
@@ -210,125 +368,272 @@ func _build_top_bar() -> void:
 	)
 	row.add_child(rot_r)
 
-	var center_b: Button = _make_mini_icon_btn("O", "Center on Selected Hero [C]")
+	var center_b: Button = _make_util_btn("O", "Center on Active Hero [C]", 28)
 	center_b.pressed.connect(_focus_selected_hero)
 	row.add_child(center_b)
 
-	var help_b: Button = _make_mini_icon_btn("?", "Controls & Tactics [H]")
+	_reserve_toggle_btn = _make_util_btn("POD", "Reserve Drop Pods (2 CP)", 40)
+	_reserve_toggle_btn.pressed.connect(func() -> void:
+		GothicStyle.play_click_safe(self)
+		_reserve_open = not _reserve_open
+		_reserve_popover.visible = _reserve_open
+		if _reserve_open:
+			_intel_open = false
+			_intel_popover.visible = false
+		_refresh_reserve_drawer()
+	)
+	row.add_child(_reserve_toggle_btn)
+
+	var help_b: Button = _make_util_btn("?", "Controls & Rules [H]", 28)
 	help_b.pressed.connect(toggle_help)
 	row.add_child(help_b)
 
-	var pause_b: Button = _make_mini_icon_btn("||", "Pause [Esc]")
+	var pause_b: Button = _make_util_btn("||", "Pause & Settings [Esc]", 28)
 	pause_b.pressed.connect(toggle_pause)
 	row.add_child(pause_b)
 
+	# Primary Chaos Gate END TURN button anchored far top-right
+	_end_turn_btn = Button.new()
+	_end_turn_btn.text = "END TURN"
+	_end_turn_btn.tooltip_text = "End Squad Turn [SPACE]"
+	_end_turn_btn.custom_minimum_size = Vector2(96, 30)
+	_end_turn_default_style = GothicStyle.make_chamfer_panel_style(Color(0.05, 0.25, 0.38), GothicStyle.ICE_CYAN_BRIGHT, 0.94, 7, 2)
+	_end_turn_default_style.content_margin_left = 10
+	_end_turn_default_style.content_margin_right = 10
+	_end_turn_default_style.content_margin_top = 4
+	_end_turn_default_style.content_margin_bottom = 4
+	_end_turn_pulse_style = GothicStyle.make_button_style("normal", true, false, 4)
+	_end_turn_pulse_style.border_color = GothicStyle.GOLD_BRIGHT
+	_end_turn_pulse_style.bg_color = Color(0.08, 0.28, 0.36, 0.96)
+	_end_turn_pulse_style.set_border_width_all(2)
+	_end_turn_btn.add_theme_stylebox_override("normal", _end_turn_default_style)
+	_end_turn_btn.add_theme_stylebox_override("hover", GothicStyle.make_chamfer_panel_style(Color(0.10, 0.38, 0.56), Color(0.75, 0.98, 1.0), 0.98, 7, 2))
+	_end_turn_btn.add_theme_stylebox_override("pressed", GothicStyle.make_chamfer_panel_style(Color(0.04, 0.18, 0.28), GothicStyle.ICE_CYAN, 0.98, 7, 2))
+	_end_turn_btn.add_theme_stylebox_override("disabled", GothicStyle.make_chamfer_panel_style(Color(0.05, 0.08, 0.10), Color(0.22, 0.32, 0.38), 0.65, 7, 1))
+	_end_turn_btn.add_theme_font_override("font", GothicStyle.get_header_font())
+	_end_turn_btn.add_theme_font_size_override("font_size", 11)
+	_end_turn_btn.add_theme_color_override("font_color", Color(0.92, 0.99, 1.0))
+	_end_turn_btn.add_theme_color_override("font_hover_color", GothicStyle.GOLD_BRIGHT)
+	_end_turn_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
+	row.add_child(_end_turn_btn)
 
-func _make_mini_icon_btn(icon_txt: String, tip: String) -> Button:
-	var btn: Button = Button.new()
-	btn.text = icon_txt
-	btn.tooltip_text = tip
-	btn.custom_minimum_size = Vector2(32, 30)
-	GothicStyle.apply_button_theme(btn, false, false, 12)
-	var sb: StyleBoxFlat = btn.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
-	sb.content_margin_left = 4
-	sb.content_margin_right = 4
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 2
-	btn.add_theme_stylebox_override("normal", sb)
-	return btn
+	# Collapsible Reserve Drop Pods Popover (CLOSED by default)
+	_reserve_popover = PanelContainer.new()
+	_reserve_popover.visible = false
+	_reserve_popover.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_reserve_popover.custom_minimum_size = Vector2(224, 0)
+	_reserve_popover.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.92, 9, 2))
+	holder.add_child(_reserve_popover)
+	_reserve_vbox = VBoxContainer.new()
+	_reserve_vbox.add_theme_constant_override("separation", 5)
+	_reserve_popover.add_child(_reserve_vbox)
 
-
-func _build_left_squad_rail() -> void:
-	var rail: VBoxContainer = VBoxContainer.new()
-	rail.position = Vector2(12, 66)
-	rail.custom_minimum_size = Vector2(196, 0)
-	rail.add_theme_constant_override("separation", 6)
-	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(rail)
-
-	_squad_vbox = VBoxContainer.new()
-	_squad_vbox.add_theme_constant_override("separation", 5)
-	_squad_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rail.add_child(_squad_vbox)
-
-	# Collapsible Reserve Drop Pods drawer
-	_reserve_toggle_btn = Button.new()
-	_reserve_toggle_btn.text = "v RESERVE PODS (2 CP)"
-	_reserve_toggle_btn.custom_minimum_size = Vector2(196, 28)
-	GothicStyle.apply_button_theme(_reserve_toggle_btn, false, false, 10)
-	_reserve_toggle_btn.pressed.connect(func() -> void:
-		GothicStyle.play_click_safe(self)
-		_reserve_expanded = not _reserve_expanded
-		_refresh_reserve_drawer()
-	)
-	rail.add_child(_reserve_toggle_btn)
-
-	_reserve_drawer = VBoxContainer.new()
-	_reserve_drawer.add_theme_constant_override("separation", 4)
-	_reserve_drawer.visible = true
-	rail.add_child(_reserve_drawer)
-
-
-func _build_right_auspex_panel() -> void:
-	var holder: VBoxContainer = VBoxContainer.new()
-	holder.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	holder.offset_left = -248
-	holder.offset_right = -12
-	holder.offset_top = 66
-	holder.offset_bottom = 450
-	holder.add_theme_constant_override("separation", 6)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(holder)
-
-	_intel_toggle_btn = Button.new()
-	_intel_toggle_btn.text = "AUSPEX INTEL  v"
-	_intel_toggle_btn.custom_minimum_size = Vector2(236, 26)
-	GothicStyle.apply_button_theme(_intel_toggle_btn, false, false, 10)
-	_intel_toggle_btn.pressed.connect(func() -> void:
-		GothicStyle.play_click_safe(self)
-		_intel_expanded = not _intel_expanded
-		_intel_panel.visible = _intel_expanded
-		_intel_toggle_btn.text = "AUSPEX INTEL  v" if _intel_expanded else "AUSPEX INTEL  >"
-	)
-	holder.add_child(_intel_toggle_btn)
-
-	_intel_panel = PanelContainer.new()
-	_intel_panel.custom_minimum_size = Vector2(236, 0)
-	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.82, GothicStyle.GOLD_DARK, 1, 5, Color(0.03, 0.05, 0.05))
-	sb.content_margin_left = 9
-	sb.content_margin_right = 9
-	sb.content_margin_top = 7
-	sb.content_margin_bottom = 7
-	_intel_panel.add_theme_stylebox_override("panel", sb)
-	holder.add_child(_intel_panel)
+	# Collapsible Vox Log & Auspex Intel Drawer (CLOSED by default -> >85% viewport open!)
+	_intel_popover = PanelContainer.new()
+	_intel_popover.visible = false
+	_intel_popover.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_intel_popover.custom_minimum_size = Vector2(268, 0)
+	_intel_popover.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.92, 9, 2))
+	holder.add_child(_intel_popover)
 
 	var inner: VBoxContainer = VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 6)
-	_intel_panel.add_child(inner)
-
+	_intel_popover.add_child(inner)
 	_intel_vbox = VBoxContainer.new()
 	_intel_vbox.add_theme_constant_override("separation", 4)
 	inner.add_child(_intel_vbox)
-
-	inner.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
-	inner.add_child(GothicStyle.make_section_title("VOX LOG", 9, GothicStyle.GOLD))
-
+	inner.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
+	inner.add_child(GothicStyle.make_section_title("VOX COMBAT LOG", 10, GothicStyle.ICE_CYAN_BRIGHT))
 	_log_scroll = ScrollContainer.new()
-	_log_scroll.custom_minimum_size = Vector2(0, 128)
+	_log_scroll.custom_minimum_size = Vector2(0, 150)
 	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	inner.add_child(_log_scroll)
-
 	_log_vbox = VBoxContainer.new()
 	_log_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_log_vbox.add_theme_constant_override("separation", 2)
 	_log_scroll.add_child(_log_vbox)
 
 
-func _build_bottom_dock() -> void:
+func _make_util_btn(txt: String, tip: String, w: int = 30) -> Button:
+	var btn: Button = Button.new()
+	btn.text = txt
+	btn.tooltip_text = tip
+	btn.custom_minimum_size = Vector2(w, 30)
+	var ns: StyleBoxFlat = StyleBoxFlat.new()
+	ns.bg_color = Color(0.06, 0.14, 0.20, 0.90)
+	ns.border_color = Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.55)
+	ns.set_border_width_all(1)
+	ns.set_corner_radius_all(3)
+	ns.content_margin_left = 4
+	ns.content_margin_right = 4
+	var hs: StyleBoxFlat = ns.duplicate() as StyleBoxFlat
+	hs.bg_color = Color(0.10, 0.28, 0.40, 0.96)
+	hs.border_color = GothicStyle.ICE_CYAN_BRIGHT
+	btn.add_theme_stylebox_override("normal", ns)
+	btn.add_theme_stylebox_override("hover", hs)
+	btn.add_theme_stylebox_override("pressed", hs)
+	btn.add_theme_font_override("font", GothicStyle.get_ui_font())
+	btn.add_theme_font_size_override("font_size", 10)
+	btn.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	btn.add_theme_color_override("font_hover_color", GothicStyle.ICE_CYAN_BRIGHT)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	return btn
+
+
+# ---------- Zone 4: Mid-Left Compact Squad Rail ----------
+func _build_zone4_squad_rail() -> void:
+	_squad_vbox = VBoxContainer.new()
+	_squad_vbox.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_squad_vbox.offset_left = 12
+	_squad_vbox.offset_right = 192
+	_squad_vbox.offset_top = -346
+	_squad_vbox.offset_bottom = -138
+	_squad_vbox.alignment = BoxContainer.ALIGNMENT_END
+	_squad_vbox.add_theme_constant_override("separation", 5)
+	_squad_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_squad_vbox)
+
+
+# ---------- Zone 5: Bottom-Left Active Hero Heroic Card (portrait overflow) ----------
+func _build_zone5_heroic_card() -> void:
+	var wrap: Control = Control.new()
+	wrap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	wrap.offset_left = 12
+	wrap.offset_right = 320
+	wrap.offset_top = -126
+	wrap.offset_bottom = -10
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(wrap)
+
+	# Background chamfered card sitting lower so the portrait breaks ABOVE the top edge
+	var card: PanelContainer = PanelContainer.new()
+	card.position = Vector2(0, 22)
+	card.size = Vector2(304, 100)
+	var csb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.90, 10, 2)
+	csb.content_margin_left = 98
+	csb.content_margin_right = 12
+	csb.content_margin_top = 8
+	csb.content_margin_bottom = 8
+	card.add_theme_stylebox_override("panel", csb)
+	wrap.add_child(card)
+
+	var v: VBoxContainer = VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
+
+	_hero_name_lbl = Label.new()
+	_hero_name_lbl.text = "AZRAEL VARRO"
+	_hero_name_lbl.clip_text = true
+	_hero_name_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_hero_name_lbl.add_theme_font_size_override("font_size", 14)
+	_hero_name_lbl.add_theme_color_override("font_color", Color(0.95, 0.99, 1.0))
+	v.add_child(_hero_name_lbl)
+
+	_hero_class_lbl = Label.new()
+	_hero_class_lbl.text = "DEATHWING • CAPTAIN"
+	_hero_class_lbl.clip_text = true
+	_hero_class_lbl.add_theme_font_size_override("font_size", 9)
+	_hero_class_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
+	v.add_child(_hero_class_lbl)
+
+	v.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
+
+	var stats_row: HBoxContainer = HBoxContainer.new()
+	stats_row.add_theme_constant_override("separation", 8)
+	stats_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	stats_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(stats_row)
+
+	_hero_hp_lbl = _make_stat_chip(stats_row, "HP", "130", Color(0.32, 0.96, 0.62))
+	_hero_cp_lbl = _make_stat_chip(stats_row, "SHD", "0", GothicStyle.ICE_CYAN_BRIGHT)
+
+	# Bold circular AP readout (Chaos Gate signature element)
+	var ap_circle: PanelContainer = PanelContainer.new()
+	ap_circle.custom_minimum_size = Vector2(40, 40)
+	ap_circle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var ap_sb: StyleBoxFlat = GothicStyle.make_circle_badge_style(Color(0.05, 0.24, 0.36, 0.96), GothicStyle.ICE_CYAN_BRIGHT, 2)
+	ap_sb.content_margin_left = 2
+	ap_sb.content_margin_right = 2
+	ap_sb.content_margin_top = 3
+	ap_sb.content_margin_bottom = 2
+	ap_circle.add_theme_stylebox_override("panel", ap_sb)
+	stats_row.add_child(ap_circle)
+	var ap_v: VBoxContainer = VBoxContainer.new()
+	ap_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	ap_v.add_theme_constant_override("separation", -2)
+	ap_circle.add_child(ap_v)
+	_hero_ap_lbl = Label.new()
+	_hero_ap_lbl.text = "3/3"
+	_hero_ap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hero_ap_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_hero_ap_lbl.add_theme_font_size_override("font_size", 10)
+	_hero_ap_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
+	ap_v.add_child(_hero_ap_lbl)
+	var ap_sub: Label = Label.new()
+	ap_sub.text = "AP"
+	ap_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ap_sub.add_theme_font_size_override("font_size", 7)
+	ap_sub.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
+	ap_v.add_child(ap_sub)
+
+	_hero_wpn_lbl = _make_stat_chip(stats_row, "DMG", "26", GothicStyle.GOLD_BRIGHT)
+
+	# Portrait frame overflowing ~22px above top panel border!
+	var p_frame: PanelContainer = PanelContainer.new()
+	p_frame.position = Vector2(6, 0)
+	p_frame.size = Vector2(84, 108)
+	var pfsb: StyleBoxFlat = StyleBoxFlat.new()
+	pfsb.bg_color = Color(0.03, 0.08, 0.11, 0.98)
+	pfsb.border_color = GothicStyle.ICE_CYAN_BRIGHT
+	pfsb.set_border_width_all(2)
+	pfsb.set_corner_radius_all(3)
+	pfsb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	pfsb.shadow_size = 8
+	pfsb.content_margin_left = 2
+	pfsb.content_margin_right = 2
+	pfsb.content_margin_top = 2
+	pfsb.content_margin_bottom = 2
+	p_frame.add_theme_stylebox_override("panel", pfsb)
+	wrap.add_child(p_frame)
+
+	_hero_portrait_rect = TextureRect.new()
+	_hero_portrait_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hero_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hero_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	p_frame.add_child(_hero_portrait_rect)
+
+
+func _make_stat_chip(parent: HBoxContainer, tag: String, val: String, col: Color) -> Label:
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", -2)
+	parent.add_child(vb)
+	var tl: Label = Label.new()
+	tl.text = tag
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tl.add_theme_font_size_override("font_size", 8)
+	tl.add_theme_color_override("font_color", Color(0.62, 0.78, 0.86))
+	vb.add_child(tl)
+	var vl: Label = Label.new()
+	vl.text = val
+	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vl.add_theme_font_override("font", GothicStyle.get_ui_font())
+	vl.add_theme_font_size_override("font_size", 11)
+	vl.add_theme_color_override("font_color", col)
+	vb.add_child(vl)
+	return vl
+
+
+# ---------- Zone 6: Bottom-Center Contextual Command Dock ----------
+func _build_zone6_command_dock() -> void:
 	var anchor: Control = Control.new()
 	anchor.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	anchor.offset_top = -94
-	anchor.offset_bottom = -12
+	anchor.offset_left = 316
+	anchor.offset_right = -188
+	anchor.offset_top = -124
+	anchor.offset_bottom = -8
 	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(anchor)
 
@@ -337,97 +642,111 @@ func _build_bottom_dock() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	anchor.add_child(center)
 
+	var stack: VBoxContainer = VBoxContainer.new()
+	stack.alignment = BoxContainer.ALIGNMENT_END
+	stack.add_theme_constant_override("separation", 2)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(stack)
+
+	# Tier 1: Chamfered Mode / Target Banner
+	var hdr_cc: CenterContainer = CenterContainer.new()
+	hdr_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(hdr_cc)
+	var hdr_panel: PanelContainer = PanelContainer.new()
+	hdr_panel.custom_minimum_size = Vector2(210, 22)
+	var hsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(Color(0.06, 0.24, 0.36), GothicStyle.ICE_CYAN_BRIGHT, 0.92, 6, 1)
+	hsb.content_margin_left = 14
+	hsb.content_margin_right = 14
+	hsb.content_margin_top = 2
+	hsb.content_margin_bottom = 2
+	hdr_panel.add_theme_stylebox_override("panel", hsb)
+	hdr_cc.add_child(hdr_panel)
+	_dock_mode_lbl = Label.new()
+	_dock_mode_lbl.text = "MOVE / DASH"
+	_dock_mode_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dock_mode_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_dock_mode_lbl.add_theme_font_size_override("font_size", 11)
+	_dock_mode_lbl.add_theme_color_override("font_color", Color(0.92, 0.99, 1.0))
+	hdr_panel.add_child(_dock_mode_lbl)
+
+	# Tier 2 + 3: Compact Description + Icon-First Ability Tile Row
 	var dock: PanelContainer = PanelContainer.new()
-	var dsb: StyleBoxFlat = GothicStyle.make_panel_style(0.88, GothicStyle.GOLD, 1, 6, Color(0.03, 0.05, 0.05))
+	var dsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.88, 10, 2)
 	dsb.content_margin_left = 10
 	dsb.content_margin_right = 10
-	dsb.content_margin_top = 7
-	dsb.content_margin_bottom = 7
+	dsb.content_margin_top = 5
+	dsb.content_margin_bottom = 6
 	dock.add_theme_stylebox_override("panel", dsb)
-	center.add_child(dock)
+	stack.add_child(dock)
 
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	dock.add_child(row)
+	var dv: VBoxContainer = VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 4)
+	dock.add_child(dv)
 
-	# Selected Hero portrait + compact telemetry
-	var hero_card: HBoxContainer = HBoxContainer.new()
-	hero_card.add_theme_constant_override("separation", 8)
-	row.add_child(hero_card)
+	_dock_desc_lbl = Label.new()
+	_dock_desc_lbl.text = "Click a cyan tile to move, or click an enemy to fire (100% HIT)."
+	_dock_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dock_desc_lbl.clip_text = true
+	_dock_desc_lbl.add_theme_font_size_override("font_size", 10)
+	_dock_desc_lbl.add_theme_color_override("font_color", Color(0.80, 0.92, 0.98))
+	dv.add_child(_dock_desc_lbl)
 
-	var p_frame: PanelContainer = PanelContainer.new()
-	var pfsb: StyleBoxFlat = GothicStyle.make_panel_style(0.95, GothicStyle.GOLD_DARK, 1, 3, Color(0.04, 0.05, 0.06))
-	pfsb.content_margin_left = 1
-	pfsb.content_margin_right = 1
-	pfsb.content_margin_top = 1
-	pfsb.content_margin_bottom = 1
-	p_frame.add_theme_stylebox_override("panel", pfsb)
-	hero_card.add_child(p_frame)
-	_dock_portrait = TextureRect.new()
-	_dock_portrait.custom_minimum_size = Vector2(54, 58)
-	_dock_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_dock_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	p_frame.add_child(_dock_portrait)
-
-	var hv: VBoxContainer = VBoxContainer.new()
-	hv.custom_minimum_size = Vector2(118, 0)
-	hv.alignment = BoxContainer.ALIGNMENT_CENTER
-	hv.add_theme_constant_override("separation", 2)
-	hero_card.add_child(hv)
-	_dock_name_lbl = Label.new()
-	_dock_name_lbl.text = "Azrael Varro"
-	_dock_name_lbl.clip_text = true
-	_dock_name_lbl.add_theme_font_size_override("font_size", 12)
-	_dock_name_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
-	hv.add_child(_dock_name_lbl)
-	_dock_stats_lbl = Label.new()
-	_dock_stats_lbl.text = "HP 130/130 • ARM 6"
-	_dock_stats_lbl.add_theme_font_size_override("font_size", 10)
-	_dock_stats_lbl.add_theme_color_override("font_color", Color(0.48, 0.94, 0.64))
-	hv.add_child(_dock_stats_lbl)
-	_dock_ap_hbox = HBoxContainer.new()
-	_dock_ap_hbox.add_theme_constant_override("separation", 4)
-	hv.add_child(_dock_ap_hbox)
-
-	var vsep: ColorRect = ColorRect.new()
-	vsep.color = Color(GothicStyle.GOLD_DARK.r, GothicStyle.GOLD_DARK.g, GothicStyle.GOLD_DARK.b, 0.55)
-	vsep.custom_minimum_size = Vector2(1, 52)
-	row.add_child(vsep)
-
-	# Action / Skill Buttons
 	_dock_actions_hbox = HBoxContainer.new()
-	_dock_actions_hbox.add_theme_constant_override("separation", 4)
-	row.add_child(_dock_actions_hbox)
+	_dock_actions_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_dock_actions_hbox.add_theme_constant_override("separation", 3)
+	dv.add_child(_dock_actions_hbox)
 
-	var vsep2: ColorRect = ColorRect.new()
-	vsep2.color = Color(GothicStyle.GOLD_DARK.r, GothicStyle.GOLD_DARK.g, GothicStyle.GOLD_DARK.b, 0.55)
-	vsep2.custom_minimum_size = Vector2(1, 52)
-	row.add_child(vsep2)
 
-	# End Turn CTA
-	_end_turn_btn = Button.new()
-	_end_turn_btn.text = "END TURN\n[SPACE]"
-	_end_turn_btn.tooltip_text = "End Squad Turn [SPACE]"
-	_end_turn_btn.custom_minimum_size = Vector2(104, 56)
-	GothicStyle.apply_button_theme(_end_turn_btn, true, false, 11)
-	_end_turn_default_style = GothicStyle.make_button_style("normal", true, false, 4)
-	_end_turn_default_style.border_color = GothicStyle.GOLD_BRIGHT
-	_end_turn_default_style.set_border_width_all(2)
-	_end_turn_pulse_style = GothicStyle.make_button_style("normal", true, false, 4)
-	_end_turn_pulse_style.border_color = Color(1.0, 0.92, 0.36)
-	_end_turn_pulse_style.bg_color = Color(0.22, 0.28, 0.09, 0.96)
-	_end_turn_pulse_style.set_border_width_all(3)
-	_end_turn_btn.add_theme_stylebox_override("normal", _end_turn_default_style)
-	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
-	row.add_child(_end_turn_btn)
+# ---------- Zone 7: Bottom-Right Compact Enemy Roster Rail ----------
+func _build_zone7_enemy_roster() -> void:
+	var rail: VBoxContainer = VBoxContainer.new()
+	rail.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	rail.offset_left = -188
+	rail.offset_right = -12
+	rail.offset_top = -320
+	rail.offset_bottom = -10
+	rail.alignment = BoxContainer.ALIGNMENT_END
+	rail.add_theme_constant_override("separation", 4)
+	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(rail)
+
+	_enemy_boss_card = PanelContainer.new()
+	var bsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(Color(0.06, 0.11, 0.04), GothicStyle.TOXIC_GREEN, 0.90, 8, 2)
+	bsb.content_margin_left = 8
+	bsb.content_margin_right = 8
+	bsb.content_margin_top = 4
+	bsb.content_margin_bottom = 4
+	_enemy_boss_card.add_theme_stylebox_override("panel", bsb)
+	rail.add_child(_enemy_boss_card)
+
+	var bv: VBoxContainer = VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 1)
+	bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_enemy_boss_card.add_child(bv)
+	_enemy_boss_name_lbl = Label.new()
+	_enemy_boss_name_lbl.text = "HOSTILE FORCES"
+	_enemy_boss_name_lbl.clip_text = true
+	_enemy_boss_name_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_enemy_boss_name_lbl.add_theme_font_size_override("font_size", 10)
+	_enemy_boss_name_lbl.add_theme_color_override("font_color", GothicStyle.TOXIC_GREEN.lightened(0.25))
+	bv.add_child(_enemy_boss_name_lbl)
+	_enemy_boss_meta_lbl = Label.new()
+	_enemy_boss_meta_lbl.text = "ACTIVE TARGETS"
+	_enemy_boss_meta_lbl.add_theme_font_size_override("font_size", 8)
+	_enemy_boss_meta_lbl.add_theme_color_override("font_color", Color(0.84, 0.94, 0.72))
+	bv.add_child(_enemy_boss_meta_lbl)
+
+	_enemy_list_vbox = VBoxContainer.new()
+	_enemy_list_vbox.add_theme_constant_override("separation", 4)
+	_enemy_list_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rail.add_child(_enemy_list_vbox)
 
 
 func _build_phase_banner() -> void:
 	var wrap: CenterContainer = CenterContainer.new()
 	wrap.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	wrap.offset_top = 86
-	wrap.offset_bottom = 148
+	wrap.offset_top = 112
+	wrap.offset_bottom = 172
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(wrap)
 
@@ -435,7 +754,7 @@ func _build_phase_banner() -> void:
 	_banner_panel.visible = false
 	_banner_panel.modulate.a = 0.0
 	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.92, GothicStyle.GOLD_BRIGHT, 2, 4, Color(0.06, 0.14, 0.09))
+	var sb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN_BRIGHT, 0.94, 10, 2)
 	sb.content_margin_left = 36
 	sb.content_margin_right = 36
 	sb.content_margin_top = 10
@@ -445,16 +764,17 @@ func _build_phase_banner() -> void:
 
 	_banner_lbl = Label.new()
 	_banner_lbl.text = "TURN 1 — SQUAD PHASE"
-	_banner_lbl.add_theme_font_size_override("font_size", 22)
-	_banner_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
+	_banner_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_banner_lbl.add_theme_font_size_override("font_size", 21)
+	_banner_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 	_banner_panel.add_child(_banner_lbl)
 
 
 func _build_action_toast() -> void:
 	var wrap: CenterContainer = CenterContainer.new()
 	wrap.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	wrap.offset_top = -142
-	wrap.offset_bottom = -102
+	wrap.offset_top = -168
+	wrap.offset_bottom = -132
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(wrap)
 
@@ -462,18 +782,18 @@ func _build_action_toast() -> void:
 	_toast_panel.visible = false
 	_toast_panel.modulate.a = 0.0
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.88, GothicStyle.GOLD, 1, 14, Color(0.03, 0.05, 0.06))
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
+	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.90, GothicStyle.ICE_CYAN_BRIGHT, 1, 12, Color(0.03, 0.08, 0.11))
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
 	_toast_panel.add_theme_stylebox_override("panel", sb)
 	wrap.add_child(_toast_panel)
 
 	_toast_lbl = Label.new()
 	_toast_lbl.text = ""
-	_toast_lbl.add_theme_font_size_override("font_size", 12)
-	_toast_lbl.add_theme_color_override("font_color", GothicStyle.IVORY)
+	_toast_lbl.add_theme_font_size_override("font_size", 11)
+	_toast_lbl.add_theme_color_override("font_color", Color(0.92, 0.98, 1.0))
 	_toast_panel.add_child(_toast_lbl)
 
 
@@ -488,10 +808,10 @@ func _build_overlays() -> void:
 	_result_overlay.next_operation_requested.connect(_on_next_operation)
 	_result_overlay.retry_requested.connect(_on_retry_operation)
 	_result_overlay.war_room_requested.connect(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/war_room.tscn")
+		_go_scene("res://scenes/war_room.tscn", "RETURNING TO WAR ROOM...")
 	)
 	_result_overlay.main_menu_requested.connect(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+		_go_scene("res://scenes/main_menu.tscn", "RETURNING TO MENU...")
 	)
 	add_child(_result_overlay)
 
@@ -509,24 +829,24 @@ func _build_overlays() -> void:
 	_pause_layer.add_child(pcc)
 	var pp: PanelContainer = PanelContainer.new()
 	pp.custom_minimum_size = Vector2(340, 0)
-	pp.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.95, GothicStyle.GOLD, 2, 6))
+	pp.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.96, 12, 2))
 	pcc.add_child(pp)
 	var pv: VBoxContainer = VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 10)
 	pp.add_child(pv)
-	var pt: Label = GothicStyle.make_section_title("COMMAND PAUSED", 20, GothicStyle.GOLD_BRIGHT)
+	var pt: Label = GothicStyle.make_section_title("COMMAND PAUSED", 20, GothicStyle.ICE_CYAN_BRIGHT)
 	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(pt)
-	pv.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
+	pv.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
 	_add_pause_btn(pv, "RESUME BATTLE", true, false, toggle_pause)
 	_add_pause_btn(pv, "SETTINGS", false, false, func() -> void: _settings_dlg.open())
 	_add_pause_btn(pv, "CODEX & TACTICS", false, false, func() -> void: _codex_dlg.open("tactics"))
 	_add_pause_btn(pv, "RESTART OPERATION", false, false, _on_retry_operation)
 	_add_pause_btn(pv, "RETURN TO WAR ROOM", false, false, func() -> void:
-		get_tree().change_scene_to_file("res://scenes/war_room.tscn")
+		_go_scene("res://scenes/war_room.tscn", "RETURNING TO WAR ROOM...")
 	)
 	_add_pause_btn(pv, "MAIN MENU", false, true, func() -> void:
-		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+		_go_scene("res://scenes/main_menu.tscn", "RETURNING TO MENU...")
 	)
 
 	# Controls Help Overlay
@@ -543,13 +863,13 @@ func _build_overlays() -> void:
 	_help_layer.add_child(hcc)
 	var hp: PanelContainer = PanelContainer.new()
 	hp.custom_minimum_size = Vector2(560, 0)
-	hp.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.95, GothicStyle.GOLD, 2, 6))
+	hp.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.96, 12, 2))
 	hcc.add_child(hp)
 	var hv: VBoxContainer = VBoxContainer.new()
 	hv.add_theme_constant_override("separation", 10)
 	hp.add_child(hv)
-	hv.add_child(GothicStyle.make_section_title("TACTICAL CONTROLS & 3D RULES", 18, GothicStyle.GOLD_BRIGHT))
-	hv.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
+	hv.add_child(GothicStyle.make_section_title("TACTICAL CONTROLS & 3D RULES", 18, GothicStyle.ICE_CYAN_BRIGHT))
+	hv.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
 	var cg: GridContainer = GridContainer.new()
 	cg.columns = 2
 	cg.add_theme_constant_override("h_separation", 24)
@@ -570,7 +890,7 @@ func _build_overlays() -> void:
 		var k: Label = Label.new()
 		k.text = str(pair[0])
 		k.add_theme_font_size_override("font_size", 12)
-		k.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
+		k.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 		cg.add_child(k)
 		var v: Label = Label.new()
 		v.text = str(pair[1])
@@ -609,50 +929,59 @@ func _add_pause_btn(parent: VBoxContainer, txt: String, primary: bool, danger: b
 # ---------- Public API ----------
 
 func update_all() -> void:
-	if _engine == null or _op_label == null:
+	if _engine == null or _obj_title_lbl == null:
 		return
-	var map_data: Dictionary = _engine.map_data
-	_op_label.text = str(map_data.get("title", "OPERATION")).to_upper()
+	var is_squad_phase: bool = (_engine.phase == "squad")
+
 	if _diff_btn != null:
 		_diff_btn.text = "SCOUT (EASY)" if _engine.difficulty == "scout" else str(_engine.difficulty).to_upper()
 
-	var is_squad_phase: bool = (_engine.phase == "squad")
-	_phase_lbl.text = "TURN %d • %s" % [_engine.turn_number, "SQUAD" if is_squad_phase else "ENEMY"]
-	var psb: StyleBoxFlat = GothicStyle.make_panel_style(
-		0.90,
-		GothicStyle.EMERALD_BRIGHT if is_squad_phase else GothicStyle.CRIMSON,
-		1, 3,
-		Color(0.06, 0.18, 0.11) if is_squad_phase else Color(0.22, 0.06, 0.06)
+	# Zone 2: Threat / Warp Surge Medallion %
+	var alert_count: int = 0
+	for intent: Dictionary in _engine.enemy_intents:
+		if bool(intent.get("is_engaged", false)) or bool(intent.get("is_charged", false)):
+			alert_count += 1
+	var pct: int = clampi(10 + (_engine.turn_number - 1) * 12 + alert_count * 5, 5, 100)
+	_threat_pct_lbl.text = "%d%%" % pct
+	_turn_sub_lbl.text = "T%d • %s" % [_engine.turn_number, "SQUAD" if is_squad_phase else "ENEMY"]
+	var m_border: Color = GothicStyle.WARP_VIOLET if is_squad_phase else GothicStyle.CRIMSON
+	var msb: StyleBoxFlat = GothicStyle.make_circle_badge_style(
+		Color(0.08, 0.04, 0.13, 0.94) if is_squad_phase else Color(0.20, 0.04, 0.05, 0.94),
+		m_border, 3
 	)
-	psb.content_margin_left = 9
-	psb.content_margin_right = 9
-	psb.content_margin_top = 3
-	psb.content_margin_bottom = 3
-	_phase_pill.add_theme_stylebox_override("panel", psb)
-	_phase_lbl.add_theme_color_override("font_color", Color(0.55, 0.98, 0.68) if is_squad_phase else Color(1.0, 0.56, 0.50))
+	msb.shadow_color = Color(m_border.r, m_border.g, m_border.b, 0.45)
+	msb.shadow_size = 8
+	_medallion_panel.add_theme_stylebox_override("panel", msb)
+	_cp_lbl.text = "CP %d/%d" % [_engine.command_points, _engine.max_command_points]
 
-	_cp_lbl.text = "%d/%d CP" % [_engine.command_points, _engine.max_command_points]
+	# Zone 3: End Turn state
 	_end_turn_btn.disabled = (not is_squad_phase) or (_engine.mission_status != "active")
 	var all_acted: bool = is_squad_phase and (_engine.mission_status == "active") and (not _has_any_ready_hero())
 	_end_turn_highlight = all_acted
 	if all_acted:
-		_end_turn_btn.text = "ALL ACTED\nEND TURN"
+		_end_turn_btn.text = "END TURN!"
 		_end_turn_btn.tooltip_text = "ALL ACTED — END TURN [SPACE]"
 		if _end_turn_pulse_style != null:
 			_end_turn_btn.add_theme_stylebox_override("normal", _end_turn_pulse_style)
 			_end_turn_btn.add_theme_stylebox_override("hover", _end_turn_pulse_style)
 	else:
-		_end_turn_btn.text = "END TURN\n[SPACE]"
+		_end_turn_btn.text = "END TURN"
 		_end_turn_btn.tooltip_text = "End Squad Turn [SPACE]"
 		if _end_turn_default_style != null:
 			_end_turn_btn.add_theme_stylebox_override("normal", _end_turn_default_style)
-		_end_turn_btn.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
+		_end_turn_btn.add_theme_color_override("font_color", Color(0.92, 0.99, 1.0))
+
+	var res_cnt: int = _engine.reserve_squad.size()
+	_reserve_toggle_btn.visible = res_cnt > 0
+	_reserve_toggle_btn.text = "P:%d" % res_cnt
 
 	_refresh_objectives()
 	_refresh_squad_rail()
 	_refresh_reserve_drawer()
 	_refresh_auspex_intel()
-	_refresh_bottom_dock()
+	_refresh_heroic_card()
+	_refresh_command_dock()
+	_refresh_enemy_roster()
 
 
 func _has_any_ready_hero() -> bool:
@@ -670,15 +999,15 @@ func show_phase_banner(text: String, is_enemy: bool = false) -> void:
 	if _banner_panel == null:
 		return
 	_banner_lbl.text = text
-	var bcol: Color = GothicStyle.CRIMSON if is_enemy else GothicStyle.GOLD_BRIGHT
-	var bgcol: Color = Color(0.20, 0.04, 0.04) if is_enemy else Color(0.06, 0.15, 0.09)
-	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.92, bcol, 2, 4, bgcol)
+	var bcol: Color = GothicStyle.CRIMSON if is_enemy else GothicStyle.ICE_CYAN_BRIGHT
+	var bgcol: Color = Color(0.18, 0.04, 0.05) if is_enemy else GothicStyle.SLATE_DARK
+	var sb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(bgcol, bcol, 0.94, 10, 2)
 	sb.content_margin_left = 36
 	sb.content_margin_right = 36
 	sb.content_margin_top = 10
 	sb.content_margin_bottom = 10
 	_banner_panel.add_theme_stylebox_override("panel", sb)
-	_banner_lbl.add_theme_color_override("font_color", Color(1.0, 0.56, 0.50) if is_enemy else GothicStyle.GOLD_BRIGHT)
+	_banner_lbl.add_theme_color_override("font_color", Color(1.0, 0.56, 0.50) if is_enemy else GothicStyle.ICE_CYAN_BRIGHT)
 
 	if _banner_tween != null and _banner_tween.is_valid():
 		_banner_tween.kill()
@@ -708,14 +1037,14 @@ func show_action_toast(msg: String, is_warning: bool = false, duration: float = 
 	if _toast_panel == null or _toast_lbl == null or msg.is_empty():
 		return
 	_toast_lbl.text = msg
-	var bcol: Color = Color(1.0, 0.56, 0.18) if is_warning else GothicStyle.GOLD_BRIGHT
-	var bgcol: Color = Color(0.18, 0.07, 0.03) if is_warning else Color(0.04, 0.09, 0.08)
-	var tcol: Color = Color(1.0, 0.86, 0.62) if is_warning else GothicStyle.IVORY
-	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.90, bcol, 1, 14, bgcol)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
+	var bcol: Color = Color(1.0, 0.56, 0.18) if is_warning else GothicStyle.ICE_CYAN_BRIGHT
+	var bgcol: Color = Color(0.18, 0.07, 0.03) if is_warning else Color(0.03, 0.08, 0.11)
+	var tcol: Color = Color(1.0, 0.88, 0.64) if is_warning else Color(0.92, 0.98, 1.0)
+	var sb: StyleBoxFlat = GothicStyle.make_panel_style(0.90, bcol, 1, 12, bgcol)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
 	_toast_panel.add_theme_stylebox_override("panel", sb)
 	_toast_lbl.add_theme_color_override("font_color", tcol)
 
@@ -747,33 +1076,56 @@ func toggle_help() -> void:
 	_help_layer.visible = not _help_layer.visible
 
 
+func is_help_open() -> bool:
+	return _help_layer != null and _help_layer.visible
+
+
 # ---------- Refresh Sections ----------
 
 func _refresh_objectives() -> void:
-	for c: Node in _obj_hbox.get_children():
+	for c: Node in _obj_badges_vbox.get_children():
 		c.queue_free()
+	var map_title: String = str(_engine.map_data.get("title", "OPERATION")).to_upper()
+	var total_primary: int = 0
+	var done_primary: int = 0
 	var bases_left: int = 0
 	var structures_left: int = 0
-	var cipher_count: int = 0
 	for obj: Dictionary in _engine.objectives:
-		if bool(obj.get("completed", false)):
-			continue
 		var t: String = str(obj.get("type", ""))
+		var done: bool = bool(obj.get("completed", false))
 		if t == "base":
-			bases_left += 1
+			total_primary += 1
+			if done:
+				done_primary += 1
+			else:
+				bases_left += 1
 		elif t == "destroy_structure":
-			structures_left += 1
-		elif t == "cipher":
-			cipher_count += 1
-	if bases_left > 0 or str(_engine.map_data.get("objective_type", "")) == "destroy_bases_and_boss":
-		_obj_hbox.add_child(GothicStyle.make_badge_label("BASES: %d" % bases_left, GothicStyle.AMBER if bases_left > 0 else GothicStyle.EMERALD_BRIGHT, 10))
-	if structures_left > 0 or str(_engine.map_data.get("objective_type", "")).contains("beacon") or str(_engine.map_data.get("objective_type", "")).contains("relays"):
-		_obj_hbox.add_child(GothicStyle.make_badge_label("NODES: %d" % structures_left, GothicStyle.VIOLET if structures_left > 0 else GothicStyle.EMERALD_BRIGHT, 10))
-	if str(_engine.map_data.get("objective_type", "")) == "recover_cipher_and_extract":
-		_obj_hbox.add_child(GothicStyle.make_badge_label("CIPHER: %s" % ("OK" if _engine.relic_recovered else "PENDING"), GothicStyle.EMERALD_BRIGHT if _engine.relic_recovered else GothicStyle.GOLD, 10))
-		_obj_hbox.add_child(GothicStyle.make_badge_label("EXTRACT: %d/2" % _engine.extracted_heroes.size(), GothicStyle.CYAN, 10))
+			total_primary += 1
+			if done:
+				done_primary += 1
+			else:
+				structures_left += 1
 	if not str(_engine.map_data.get("boss_kind", "")).is_empty():
-		_obj_hbox.add_child(GothicStyle.make_badge_label("BOSS: %s" % ("SLAIN" if _engine.boss_defeated else "ACTIVE"), GothicStyle.EMERALD_BRIGHT if _engine.boss_defeated else GothicStyle.CRIMSON, 10))
+		total_primary += 1
+		if _engine.boss_defeated:
+			done_primary += 1
+
+	if total_primary > 0:
+		_obj_title_lbl.text = map_title
+		_obj_counter_lbl.text = "%d/%d" % [done_primary, total_primary]
+	else:
+		_obj_title_lbl.text = map_title
+		_obj_counter_lbl.text = "%d" % _count_alive_enemies()
+
+	if bases_left > 0 or str(_engine.map_data.get("objective_type", "")) == "destroy_bases_and_boss":
+		_obj_badges_vbox.add_child(GothicStyle.make_badge_label("BASES LEFT: %d" % bases_left, GothicStyle.AMBER if bases_left > 0 else GothicStyle.EMERALD_BRIGHT, 10))
+	if structures_left > 0:
+		_obj_badges_vbox.add_child(GothicStyle.make_badge_label("NODES LEFT: %d" % structures_left, GothicStyle.WARP_VIOLET if structures_left > 0 else GothicStyle.EMERALD_BRIGHT, 10))
+	if str(_engine.map_data.get("objective_type", "")) == "recover_cipher_and_extract":
+		_obj_badges_vbox.add_child(GothicStyle.make_badge_label("CIPHER: %s" % ("OK" if _engine.relic_recovered else "PENDING"), GothicStyle.EMERALD_BRIGHT if _engine.relic_recovered else GothicStyle.GOLD, 10))
+		_obj_badges_vbox.add_child(GothicStyle.make_badge_label("EXTRACT: %d/2" % _engine.extracted_heroes.size(), GothicStyle.ICE_CYAN_BRIGHT, 10))
+	if not str(_engine.map_data.get("boss_kind", "")).is_empty():
+		_obj_badges_vbox.add_child(GothicStyle.make_badge_label("BOSS: %s" % ("SLAIN" if _engine.boss_defeated else "ACTIVE"), GothicStyle.EMERALD_BRIGHT if _engine.boss_defeated else GothicStyle.CRIMSON, 10))
 
 
 func _refresh_squad_rail() -> void:
@@ -788,13 +1140,14 @@ func _refresh_squad_rail() -> void:
 		var is_sel: bool = (i == _engine.selected_hero_index)
 
 		var card: PanelContainer = PanelContainer.new()
-		var bcol: Color = GothicStyle.GOLD_BRIGHT if is_sel else (GothicStyle.GOLD_DARK if alive else Color(0.32, 0.14, 0.14))
-		var bgcol: Color = Color(0.09, 0.22, 0.14) if is_sel else Color(0.04, 0.06, 0.06)
-		var csb: StyleBoxFlat = GothicStyle.make_panel_style(0.84 if alive else 0.50, bcol, 2 if is_sel else 1, 4, bgcol)
-		csb.content_margin_left = 6
-		csb.content_margin_right = 7
-		csb.content_margin_top = 4
-		csb.content_margin_bottom = 4
+		card.custom_minimum_size = Vector2(178, 44)
+		var bcol: Color = GothicStyle.ICE_CYAN_BRIGHT if is_sel else (Color(0.18, 0.56, 0.72) if alive else Color(0.38, 0.14, 0.14))
+		var bgcol: Color = Color(0.05, 0.20, 0.28) if is_sel else GothicStyle.SLATE_DARK
+		var csb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(bgcol, bcol, 0.88 if alive else 0.48, 6, 2 if is_sel else 1)
+		csb.content_margin_left = 4
+		csb.content_margin_right = 5
+		csb.content_margin_top = 3
+		csb.content_margin_bottom = 3
 		card.add_theme_stylebox_override("panel", csb)
 		if alive and not extracted:
 			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -808,51 +1161,48 @@ func _refresh_squad_rail() -> void:
 		_squad_vbox.add_child(card)
 
 		var row: HBoxContainer = HBoxContainer.new()
-		row.add_theme_constant_override("separation", 7)
+		row.add_theme_constant_override("separation", 6)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(row)
 
 		var tex: TextureRect = TextureRect.new()
-		tex.custom_minimum_size = Vector2(36, 38)
+		tex.custom_minimum_size = Vector2(46, 34)
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		tex.texture = GothicStyle.load_texture_safe(str(h.get("portrait", "")))
-		tex.modulate = Color(1, 1, 1, 1) if alive else Color(0.45, 0.35, 0.35, 0.7)
+		tex.modulate = Color(1, 1, 1, 1) if alive else Color(0.45, 0.35, 0.35, 0.65)
 		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(tex)
 
-		var info: VBoxContainer = VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_theme_constant_override("separation", 2)
-		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(info)
+		var mid: VBoxContainer = VBoxContainer.new()
+		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mid.alignment = BoxContainer.ALIGNMENT_CENTER
+		mid.add_theme_constant_override("separation", 2)
+		mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(mid)
 
 		var top_r: HBoxContainer = HBoxContainer.new()
-		top_r.add_theme_constant_override("separation", 4)
+		top_r.add_theme_constant_override("separation", 3)
 		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		info.add_child(top_r)
+		mid.add_child(top_r)
 		var hk: Label = Label.new()
-		hk.text = "[%d]" % (i + 1)
+		hk.text = "%d" % (i + 1)
 		hk.add_theme_font_size_override("font_size", 9)
-		hk.add_theme_color_override("font_color", GothicStyle.GOLD)
-		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hk.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 		top_r.add_child(hk)
-		var nl: Label = Label.new()
 		var short_name: String = str(h.get("name", ""))
 		if " " in short_name:
 			short_name = short_name.get_slice(" ", 1)
-		nl.text = short_name
-		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var nl: Label = Label.new()
+		nl.text = short_name.to_upper()
 		nl.clip_text = true
-		nl.add_theme_font_size_override("font_size", 11)
-		nl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if is_sel else GothicStyle.IVORY)
-		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nl.add_theme_font_size_override("font_size", 9)
+		nl.add_theme_color_override("font_color", Color(0.95, 0.99, 1.0) if is_sel else Color(0.78, 0.90, 0.96))
 		top_r.add_child(nl)
 
-		# HP mini bar
 		var hp: int = maxi(0, int(h.get("hp", 0)))
 		var mhp: int = maxi(1, int(h.get("max_hp", 100)))
-		var shield: int = int(h.get("shield", 0))
 		var bar: ProgressBar = ProgressBar.new()
 		bar.custom_minimum_size = Vector2(0, 5)
 		bar.show_percentage = false
@@ -860,66 +1210,71 @@ func _refresh_squad_rail() -> void:
 		bar.value = float(hp)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
-		bg_sb.bg_color = Color(0.10, 0.12, 0.12)
+		bg_sb.bg_color = Color(0.05, 0.10, 0.13, 0.95)
 		var fg_sb: StyleBoxFlat = StyleBoxFlat.new()
-		fg_sb.bg_color = Color(0.24, 0.84, 0.46) if hp > mhp * 0.35 else GothicStyle.CRIMSON
+		fg_sb.bg_color = GothicStyle.ICE_CYAN_BRIGHT if hp > mhp * 0.35 else GothicStyle.CRIMSON
 		bar.add_theme_stylebox_override("background", bg_sb)
 		bar.add_theme_stylebox_override("fill", fg_sb)
-		info.add_child(bar)
+		mid.add_child(bar)
 
-		var bot_r: HBoxContainer = HBoxContainer.new()
-		bot_r.add_theme_constant_override("separation", 4)
-		bot_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		info.add_child(bot_r)
-		var stat_t: Label = Label.new()
-		if not alive:
-			stat_t.text = "FALLEN"
-			stat_t.add_theme_color_override("font_color", GothicStyle.CRIMSON)
-		elif extracted:
-			stat_t.text = "EXTRACTED"
-			stat_t.add_theme_color_override("font_color", GothicStyle.CYAN)
-		else:
-			stat_t.text = "%d/%d%s" % [hp, mhp, (" +%dS" % shield) if shield > 0 else ""]
-			stat_t.add_theme_color_override("font_color", GothicStyle.MUTED.lightened(0.2))
-		stat_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		stat_t.add_theme_font_size_override("font_size", 9)
-		stat_t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bot_r.add_child(stat_t)
+		var hpl: Label = Label.new()
+		hpl.text = "%d" % hp if (alive and not extracted) else ("KO" if not alive else "OUT")
+		hpl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		hpl.add_theme_font_size_override("font_size", 9)
+		hpl.add_theme_color_override("font_color", Color(0.84, 0.96, 1.0) if alive else GothicStyle.CRIMSON)
+		mid.add_child(hpl)
 
+		# Right circular AP badge
 		if alive and not extracted:
 			var ap: int = int(h.get("ap", 0))
-			var max_ap_card: int = maxi(3, int(h.get("max_ap", 3)))
-			var ap_row: HBoxContainer = HBoxContainer.new()
-			ap_row.add_theme_constant_override("separation", 3)
-			ap_row.alignment = BoxContainer.ALIGNMENT_END
-			ap_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			for p_idx: int in range(maxi(ap, max_ap_card)):
-				var pip_rect: ColorRect = ColorRect.new()
-				pip_rect.custom_minimum_size = Vector2(7, 7)
-				pip_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				pip_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				if p_idx < ap:
-					pip_rect.color = GothicStyle.CYAN if p_idx >= max_ap_card else GothicStyle.GOLD_BRIGHT
-				else:
-					pip_rect.color = Color(0.24, 0.26, 0.24, 0.8)
-				ap_row.add_child(pip_rect)
-			bot_r.add_child(ap_row)
+			var ap_pill: PanelContainer = PanelContainer.new()
+			ap_pill.custom_minimum_size = Vector2(26, 26)
+			ap_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			ap_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ap_pill.add_theme_stylebox_override("panel", GothicStyle.make_circle_badge_style(
+				Color(0.06, 0.24, 0.36, 0.96) if ap > 0 else Color(0.08, 0.10, 0.12, 0.78),
+				GothicStyle.ICE_CYAN_BRIGHT if ap > 0 else Color(0.32, 0.38, 0.42),
+				2 if ap > 0 else 1
+			))
+			var ap_t: Label = Label.new()
+			ap_t.text = str(ap)
+			ap_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			ap_t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			ap_t.add_theme_font_override("font", GothicStyle.get_header_font())
+			ap_t.add_theme_font_size_override("font_size", 11)
+			ap_t.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if ap >= 3 else (GothicStyle.ICE_CYAN_BRIGHT if ap > 0 else Color(0.45, 0.50, 0.54)))
+			ap_pill.add_child(ap_t)
+			row.add_child(ap_pill)
+
+
+func _refresh_heroic_card() -> void:
+	var hero: Dictionary = _engine.get_selected_hero()
+	if hero.is_empty():
+		return
+	_hero_portrait_rect.texture = GothicStyle.load_texture_safe(str(hero.get("portrait", "")))
+	_hero_name_lbl.text = str(hero.get("name", "")).to_upper()
+	var wing: String = GothicStyle.get_wing_label(str(hero.get("wing", "")))
+	var role: String = str(hero.get("role", "VANGUARD")).to_upper()
+	_hero_class_lbl.text = "%s • %s" % [wing, role]
+	_hero_hp_lbl.text = "%d/%d" % [int(hero.get("hp", 0)), int(hero.get("max_hp", 100))]
+	_hero_cp_lbl.text = "%d" % int(hero.get("shield", 0))
+	_hero_ap_lbl.text = "%d/%d" % [int(hero.get("ap", 0)), maxi(3, int(hero.get("max_ap", 3)))]
+	_hero_wpn_lbl.text = "%d" % int(hero.get("base_damage", 20))
 
 
 func _refresh_reserve_drawer() -> void:
-	var count: int = _engine.reserve_squad.size()
-	_reserve_toggle_btn.visible = (count > 0)
-	_reserve_toggle_btn.text = "%s RESERVE PODS (%d) • 2 CP" % ["^" if _reserve_expanded else "v", count]
-	_reserve_drawer.visible = _reserve_expanded and count > 0
-	for c: Node in _reserve_drawer.get_children():
+	for c: Node in _reserve_vbox.get_children():
 		c.queue_free()
-	if not _reserve_drawer.visible:
+	var count: int = _engine.reserve_squad.size()
+	if count == 0:
+		_reserve_popover.visible = false
 		return
+	_reserve_vbox.add_child(GothicStyle.make_section_title("RESERVE DROP PODS (2 CP)", 10, GothicStyle.ICE_CYAN_BRIGHT))
 	for i: int in range(count):
 		var r: Dictionary = _engine.reserve_squad[i]
 		var btn: Button = Button.new()
 		btn.text = "DROP: %s" % str(r.get("name", ""))
-		btn.custom_minimum_size = Vector2(196, 30)
+		btn.custom_minimum_size = Vector2(198, 30)
 		var active_pick: bool = (_engine.action_mode == "deploy_reserve" and _engine.selected_reserve_index == i)
 		var can_afford: bool = (_engine.command_points >= BattleEngine.RESERVE_DROP_CP_COST)
 		btn.disabled = not can_afford
@@ -928,84 +1283,40 @@ func _refresh_reserve_drawer() -> void:
 		btn.pressed.connect(func() -> void:
 			GothicStyle.play_click_safe(self)
 			_engine.select_reserve(r_idx)
+			_reserve_open = false
+			_reserve_popover.visible = false
 		)
-		_reserve_drawer.add_child(btn)
+		_reserve_vbox.add_child(btn)
 
 
 func _refresh_auspex_intel() -> void:
 	for c: Node in _intel_vbox.get_children():
 		c.queue_free()
-
 	var hpos: Vector2i = _engine.hovered_tile
 	if hpos.x >= 0 and hpos.y >= 0:
 		var preview: Dictionary = _engine.preview_attack(hpos)
 		if not preview.is_empty():
-			_intel_vbox.add_child(GothicStyle.make_section_title("TARGETING SOLUTION", 10, GothicStyle.GOLD_BRIGHT))
+			_intel_vbox.add_child(GothicStyle.make_section_title("TARGET SOLUTION", 10, GothicStyle.ICE_CYAN_BRIGHT))
 			var tgt: Label = Label.new()
-			tgt.text = "%s  •  %s" % [str(preview.get("target_name", "")), str(preview.get("skill_name", ""))]
+			tgt.text = "%s • %s" % [str(preview.get("target_name", "")), str(preview.get("skill_name", ""))]
 			tgt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			tgt.add_theme_font_size_override("font_size", 11)
+			tgt.add_theme_font_size_override("font_size", 10)
 			tgt.add_theme_color_override("font_color", GothicStyle.IVORY)
 			_intel_vbox.add_child(tgt)
-
 			var dmg_lbl: Label = Label.new()
-			dmg_lbl.text = "DMG: %d–%d   HIT: %d%%   CRIT: %d%%" % [
-				int(preview.get("min_dmg", 0)), int(preview.get("max_dmg", 0)),
-				int(preview.get("hit_chance", 0)), int(preview.get("crit_chance", 0))
-			]
-			dmg_lbl.add_theme_font_size_override("font_size", 11)
+			dmg_lbl.text = "DMG %d-%d • 100%% HIT • CRIT %d%%" % [int(preview.get("min_dmg", 0)), int(preview.get("max_dmg", 0)), int(preview.get("crit_chance", 0))]
+			dmg_lbl.add_theme_font_size_override("font_size", 10)
 			dmg_lbl.add_theme_color_override("font_color", GothicStyle.AMBER)
 			_intel_vbox.add_child(dmg_lbl)
-
-			var cov_lbl: Label = Label.new()
-			cov_lbl.text = "Cover: %s  •  AP Pierced: %d" % [str(preview.get("cover_label", "Open")), int(preview.get("armor_pierce", 0))]
-			cov_lbl.add_theme_font_size_override("font_size", 10)
-			cov_lbl.add_theme_color_override("font_color", GothicStyle.CYAN if bool(preview.get("is_flanking", false)) else GothicStyle.MUTED)
-			_intel_vbox.add_child(cov_lbl)
-
-			if bool(preview.get("high_ground", false)):
-				var hg_badge: PanelContainer = PanelContainer.new()
-				var hgsb: StyleBoxFlat = GothicStyle.make_panel_style(0.95, GothicStyle.GOLD_BRIGHT, 1, 3, Color(0.18, 0.14, 0.03))
-				hgsb.content_margin_left = 6
-				hgsb.content_margin_right = 6
-				hgsb.content_margin_top = 3
-				hgsb.content_margin_bottom = 3
-				hg_badge.add_theme_stylebox_override("panel", hgsb)
-				var hgt: Label = Label.new()
-				hgt.text = "HIGH GROUND (+15% DMG, +10% CRIT, +1 RNG)"
-				hgt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				hgt.add_theme_font_size_override("font_size", 9)
-				hgt.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
-				hg_badge.add_child(hgt)
-				_intel_vbox.add_child(hg_badge)
 			return
-
-		var enemy: Dictionary = _engine.get_enemy_at(hpos)
-		if not enemy.is_empty():
-			_intel_vbox.add_child(GothicStyle.make_section_title(str(enemy.get("name", "")).to_upper(), 11, GothicStyle.CRIMSON.lightened(0.28)))
-			var es: Label = Label.new()
-			es.text = "HP %d/%d  •  ARM %d  •  DMG %d" % [int(enemy.get("hp", 0)), int(enemy.get("max_hp", 1)), int(enemy.get("armor", 0)), int(enemy.get("base_damage", 0))]
-			es.add_theme_font_size_override("font_size", 10)
-			es.add_theme_color_override("font_color", GothicStyle.IVORY)
-			_intel_vbox.add_child(es)
-			var tel: Label = Label.new()
-			tel.text = "Intent: %s (%s)" % [str(enemy.get("telegraph_name", "Attack")), str(enemy.get("telegraph_shape", "single")).to_upper()]
-			tel.add_theme_font_size_override("font_size", 10)
-			tel.add_theme_color_override("font_color", GothicStyle.AMBER)
-			_intel_vbox.add_child(tel)
-			return
-
-	# Default compact tile & high ground readout
 	var hero: Dictionary = _engine.get_selected_hero()
 	if not hero.is_empty():
 		var hp_pos: Vector2i = hero.get("pos", Vector2i.ZERO)
-		var h_elev: int = _engine.get_tile_elevation(hp_pos)
-		_intel_vbox.add_child(GothicStyle.make_section_title("TACTICAL READOUT", 10, GothicStyle.GOLD))
 		var info_l: Label = Label.new()
-		info_l.text = "Unit Elev: +%d  •  Enemies: %d\nHover enemy to compute shot odds." % [h_elev, _count_alive_enemies()]
+		info_l.text = "Elevation: +%d  •  Enemies Alive: %d\nHover any enemy for damage preview." % [_engine.get_tile_elevation(hp_pos), _count_alive_enemies()]
 		info_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info_l.add_theme_font_size_override("font_size", 10)
-		info_l.add_theme_color_override("font_color", GothicStyle.MUTED.lightened(0.18))
+		info_l.add_theme_color_override("font_color", Color(0.76, 0.88, 0.94))
 		_intel_vbox.add_child(info_l)
 
 
@@ -1017,48 +1328,30 @@ func _count_alive_enemies() -> int:
 	return n
 
 
-func _refresh_bottom_dock() -> void:
+func _refresh_command_dock() -> void:
 	var hero: Dictionary = _engine.get_selected_hero()
 	for c: Node in _dock_actions_hbox.get_children():
-		c.queue_free()
-	for c: Node in _dock_ap_hbox.get_children():
 		c.queue_free()
 	if hero.is_empty():
 		return
 
-	_dock_portrait.texture = GothicStyle.load_texture_safe(str(hero.get("portrait", "")))
-	_dock_name_lbl.text = str(hero.get("name", ""))
-	_dock_stats_lbl.text = "HP %d/%d  •  ARM %d" % [int(hero.get("hp", 0)), int(hero.get("max_hp", 100)), int(hero.get("armor", 0))]
-
 	var ap: int = int(hero.get("ap", 0))
-	var max_ap: int = maxi(3, int(hero.get("max_ap", 3)))
-	var ap_lbl_tag: Label = Label.new()
-	ap_lbl_tag.text = "AP:"
-	ap_lbl_tag.add_theme_font_size_override("font_size", 10)
-	ap_lbl_tag.add_theme_color_override("font_color", GothicStyle.MUTED)
-	_dock_ap_hbox.add_child(ap_lbl_tag)
-	for i: int in range(maxi(ap, max_ap)):
-		var pip: ColorRect = ColorRect.new()
-		pip.custom_minimum_size = Vector2(11, 8)
-		pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if i < ap:
-			pip.color = GothicStyle.CYAN if i >= max_ap else GothicStyle.GOLD_BRIGHT
-		else:
-			pip.color = Color(0.24, 0.26, 0.24, 0.85)
-		_dock_ap_hbox.add_child(pip)
-
 	var can_act: bool = (_engine.phase == "squad" and _engine.mission_status == "active" and bool(hero.get("alive", false)) and ap > 0)
 	var is_dash: bool = bool(hero.get("has_moved", false))
 	var force_armed: bool = bool(hero.get("force_strike_armed", false))
 
-	_add_action_btn("M", "DASH" if is_dash else "MOVE", _engine.action_mode == "move", can_act, GothicStyle.CYAN, "Dash again!" if is_dash else "Advance to reachable tile.", func() -> void:
+	_update_dock_header_text()
+
+	_add_icon_tile("M", "MOV" if not is_dash else "DSH", "MOVE / DASH", _engine.action_mode == "move", can_act, GothicStyle.ICE_CYAN_BRIGHT, "Advance along the cyan contour. Costs 1 AP.", func() -> void:
 		_engine.set_action_mode("move")
 	)
-	_add_action_btn("F", "ATTACK", _engine.action_mode == "attack" and not force_armed, can_act, GothicStyle.AMBER, "100%% Hit weapon fire (DMG %d, RNG %d, +1 Stun)." % [int(hero.get("base_damage", 20)), int(hero.get("weapon_range", 4))], func() -> void:
+	_add_icon_tile("F", "ATK", "SELECT TARGET", _engine.action_mode == "attack" and not force_armed, can_act, GothicStyle.AMBER, "100%% Hit weapon fire • DMG %d • RNG %d • +1 Stun." % [int(hero.get("base_damage", 20)), int(hero.get("weapon_range", 4))], func() -> void:
 		_engine.set_action_mode("attack")
+		if _engine.get_attackable_tiles().is_empty():
+			show_action_toast("No target in weapon range or LOS — press [M] to move closer!", true, 2.6)
 	)
 	var force_usable: bool = force_armed or (can_act and _engine.command_points >= BattleEngine.FORCE_STRIKE_CP_COST)
-	_add_action_btn("K", "FORCE", force_armed, force_usable, Color(1.0, 0.90, 0.24), "Force Strike (1 CP): +12 DMG & +2 Stun on next basic shot!", func() -> void:
+	_add_icon_tile("K", "FRC", "FORCE STRIKE", force_armed, force_usable, Color(1.0, 0.90, 0.24), "1 CP • +12 DMG & +2 Stun on next basic shot!", func() -> void:
 		_engine.toggle_force_strike()
 	, "ON" if force_armed else "1CP")
 
@@ -1073,89 +1366,376 @@ func _refresh_bottom_dock() -> void:
 		var cp_cost: int = int(sk.get("cp_cost", 0))
 		var usable: bool = can_act and cd <= 0 and ap >= ap_cost and _engine.command_points >= cp_cost
 		var active: bool = (_engine.action_mode == "skill" and _engine.selected_skill_id == sid)
-		var label_short: String = str(sk.get("name", "")).to_upper()
-		if label_short.length() > 10:
-			label_short = label_short.get_slice(" ", 0)
-		var tip: String = "%s\n%s\nCost: %d AP%s • CD: %dt" % [
-			str(sk.get("name", "")), str(sk.get("description", "")),
-			ap_cost, (" • %d CP" % cp_cost) if cp_cost > 0 else "", int(sk.get("cooldown", 1))
-		]
-		var low_cp: bool = (cd <= 0 and ap >= ap_cost and _engine.command_points < cp_cost)
-		var cd_tag: String = ("CD %d" % cd) if cd > 0 else ("LOW CP" if low_cp else (("%dCP" % cp_cost) if cp_cost > 0 else ""))
-		_add_action_btn(str(sk.get("hotkey", "")), label_short, active, usable, sk.get("color", GothicStyle.GOLD), tip, func() -> void:
+		var sk_name: String = str(sk.get("name", "")).to_upper()
+		var short_glyph: String = sk_name.left(3)
+		var tip_desc: String = "%d AP%s • %s" % [ap_cost, (" • %d CP" % cp_cost) if cp_cost > 0 else "", str(sk.get("description", ""))]
+		var badge: String = ("CD%d" % cd) if cd > 0 else (("%dCP" % cp_cost) if cp_cost > 0 else "")
+		_add_icon_tile(str(sk.get("hotkey", "")), short_glyph, sk_name, active, usable, sk.get("color", GothicStyle.GOLD), tip_desc, func() -> void:
 			_engine.select_skill(sid)
-		, cd_tag)
+		, badge)
 
 	var aegis_cd: int = int(hero.get("aegis_cd", 0))
 	var aegis_cost: int = _engine.get_aegis_cp_cost()
 	var aegis_gain: int = BattleEngine.AEGIS_SHIELD_DEATHWING if str(hero.get("wing", "")) == "deathwing" else BattleEngine.AEGIS_SHIELD_BASE
 	var aegis_usable: bool = can_act and aegis_cd <= 0 and _engine.command_points >= aegis_cost
-	var aegis_tag: String = ("CD %d" % aegis_cd) if aegis_cd > 0 else ("0CP" if aegis_cost == 0 else ("%dCP" % aegis_cost))
-	_add_action_btn("T", "AEGIS", false, aegis_usable, GothicStyle.CYAN, "Aegis Shield (1 AP, %s, CD 1t): +%d Shield!" % [aegis_tag, aegis_gain], func() -> void:
+	var aegis_tag: String = ("CD%d" % aegis_cd) if aegis_cd > 0 else ("0CP" if aegis_cost == 0 else ("%dCP" % aegis_cost))
+	_add_icon_tile("T", "SHD", "AEGIS SHIELD", false, aegis_usable, GothicStyle.ICE_CYAN_BRIGHT, "1 AP, %s • Gain +%d Shield immediately." % [aegis_tag, aegis_gain], func() -> void:
 		_engine.use_aegis_shield()
 	, aegis_tag)
 
-	_add_action_btn("O", "OW", _engine.action_mode == "overwatch", can_act, GothicStyle.GOLD, "Overwatch: Reaction fire +15 Shield when enemies advance or attack.", func() -> void:
+	_add_icon_tile("O", "OW", "OVERWATCH", _engine.action_mode == "overwatch", can_act, GothicStyle.GOLD, "Reaction fire +15 Shield when enemies advance.", func() -> void:
 		_engine.set_action_mode("overwatch")
 	)
-	_add_action_btn("B", "MELTA", _engine.action_mode == "plant_bomb", can_act, Color(1.0, 0.45, 0.16), "Plant Melta Bomb within range 2 (120 DMG next turn — destroys Bases!).", func() -> void:
+	_add_icon_tile("B", "MLT", "MELTA BOMB", _engine.action_mode == "plant_bomb", can_act, Color(1.0, 0.45, 0.16), "1 AP • Plant bomb (RNG 2, 120 DMG next turn vs Bases).", func() -> void:
 		_engine.set_action_mode("plant_bomb")
 	)
 	var beacon_ready: bool = (_engine.phase == "squad" and _engine.mission_status == "active" and bool(hero.get("alive", false)) and not bool(_engine._beacon_deployed_this_turn))
-	_add_action_btn("V", "BEACON", _engine.action_mode == "deploy_beacon", beacon_ready, GothicStyle.CYAN, "FREE (0 AP, 1/turn): Deploy orbital Drop Beacon within range 6.", func() -> void:
+	_add_icon_tile("V", "BCN", "DROP BEACON", _engine.action_mode == "deploy_beacon", beacon_ready, GothicStyle.ICE_CYAN_BRIGHT, "0 AP (Free 1/turn) • Orbital Drop Beacon (RNG 6).", func() -> void:
 		_engine.set_action_mode("deploy_beacon")
 	, "0AP")
 
 	var stim_cd: int = int(hero.get("med_stim_cd", 0))
-	var stim_low_cp: bool = (stim_cd <= 0 and ap >= 1 and _engine.command_points < BattleEngine.MED_STIM_CP_COST)
 	var stim_usable: bool = can_act and stim_cd <= 0 and _engine.command_points >= BattleEngine.MED_STIM_CP_COST
-	var stim_tag: String = ("CD %d" % stim_cd) if stim_cd > 0 else ("LOW CP" if stim_low_cp else "1CP")
-	_add_action_btn("G", "STIM", false, stim_usable, Color(0.28, 0.96, 0.58), "Field Med-Stim (1 AP, 1 CP, CD 2t): +35 HP, +15 Shield & Cleanse.", func() -> void:
+	var stim_tag: String = ("CD%d" % stim_cd) if stim_cd > 0 else "1CP"
+	_add_icon_tile("G", "STM", "FIELD MED-STIM", false, stim_usable, Color(0.28, 0.96, 0.58), "1 AP, 1 CP • +35 HP, +15 Shield & Cleanse.", func() -> void:
 		_engine.use_med_stim()
 	, stim_tag)
 
-	var can_undo: bool = _engine.can_undo_move()
-	_add_action_btn("U", "UNDO", false, can_undo, Color(0.56, 0.88, 1.0), "Undo last move and restore AP.", func() -> void:
+	_add_icon_tile("U", "UND", "UNDO MOVE", false, _engine.can_undo_move(), Color(0.56, 0.88, 1.0), "Revert last move and refund AP.", func() -> void:
 		_engine.undo_last_move()
 	)
 
 
-func _add_action_btn(
+func _update_dock_header_text() -> void:
+	if not _hovered_action_title.is_empty():
+		_dock_mode_lbl.text = _hovered_action_title
+		_dock_desc_lbl.text = _hovered_action_desc
+		return
+	var hero: Dictionary = _engine.get_selected_hero()
+	if not hero.is_empty() and bool(hero.get("force_strike_armed", false)):
+		_dock_mode_lbl.text = "FORCE STRIKE ARMED"
+		_dock_desc_lbl.text = "Next basic attack deals +12 DMG & +2 Stun (100% HIT)."
+		return
+	match _engine.action_mode:
+		"attack":
+			if _engine.get_attackable_tiles().is_empty():
+				_dock_mode_lbl.text = "NO TARGET IN RANGE"
+				_dock_desc_lbl.text = "Advance closer or clear Line of Sight ([M] to Move)."
+			else:
+				_dock_mode_lbl.text = "SELECT TARGET"
+				_dock_desc_lbl.text = "Click any crimson-framed enemy or Base (100% HIT)."
+		"skill":
+			var sk: Dictionary = _engine.get_selected_skill()
+			_dock_mode_lbl.text = str(sk.get("name", "SKILL")).to_upper()
+			_dock_desc_lbl.text = str(sk.get("description", "Select valid target tile."))
+		"plant_bomb":
+			_dock_mode_lbl.text = "PLANT MELTA BOMB"
+			_dock_desc_lbl.text = "Select an adjacent tile or Base within range 2 (120 DMG)."
+		"deploy_beacon":
+			_dock_mode_lbl.text = "DEPLOY DROP BEACON"
+			_dock_desc_lbl.text = "FREE (0 AP) • Place reinforcement beacon within range 6."
+		"deploy_reserve":
+			_dock_mode_lbl.text = "DROP POD TARGET"
+			_dock_desc_lbl.text = "Click a glowing cyan drop zone tile (2 CP)."
+		_:
+			_dock_mode_lbl.text = "MOVE / SELECT TARGET"
+			_dock_desc_lbl.text = "Click inside the cyan contour to move, or click an enemy to strike."
+
+
+func _add_icon_tile(
 	hotkey: String,
-	label_txt: String,
+	glyph_txt: String,
+	full_title: String,
 	is_active: bool,
 	is_enabled: bool,
 	accent: Color,
-	tooltip: String,
+	desc: String,
 	cb: Callable,
 	badge_txt: String = ""
 ) -> void:
 	var btn: Button = Button.new()
-	btn.custom_minimum_size = Vector2(64, 56)
-	btn.tooltip_text = tooltip
+	btn.custom_minimum_size = Vector2(48, 48)
+	btn.tooltip_text = "%s [%s]\n%s" % [full_title, hotkey, desc]
 	btn.disabled = not is_enabled
-	var top_line: String = "[%s]" % hotkey if badge_txt.is_empty() else "[%s] %s" % [hotkey, badge_txt]
-	btn.text = "%s\n%s" % [top_line, label_txt]
-	GothicStyle.apply_button_theme(btn, is_active, false, 9)
+	btn.text = "%s\n%s" % [glyph_txt, badge_txt if not badge_txt.is_empty() else ("[%s]" % hotkey)]
+	btn.add_theme_font_override("font", GothicStyle.get_header_font())
+	btn.add_theme_font_size_override("font_size", 10)
+
+	var ns: StyleBoxFlat = StyleBoxFlat.new()
+	ns.bg_color = Color(0.05, 0.22, 0.34, 0.96) if is_active else (Color(0.04, 0.10, 0.14, 0.90) if is_enabled else Color(0.04, 0.06, 0.08, 0.50))
+	ns.border_color = accent.lightened(0.25) if is_active else (Color(accent.r, accent.g, accent.b, 0.65) if is_enabled else Color(0.22, 0.28, 0.32, 0.45))
+	ns.set_border_width_all(2 if is_active else 1)
+	ns.set_corner_radius_all(3)
+	ns.content_margin_left = 2
+	ns.content_margin_right = 2
 	if is_active:
-		var asb: StyleBoxFlat = GothicStyle.make_button_style("normal", true, false, 4)
-		asb.border_color = accent.lightened(0.25)
-		asb.set_border_width_all(2)
-		asb.content_margin_left = 5
-		asb.content_margin_right = 5
-		btn.add_theme_stylebox_override("normal", asb)
-	else:
-		var nsb: StyleBoxFlat = GothicStyle.make_button_style("normal" if is_enabled else "disabled", false, false, 4)
-		if is_enabled:
-			nsb.border_color = Color(accent.r, accent.g, accent.b, 0.72)
-		nsb.content_margin_left = 5
-		nsb.content_margin_right = 5
-		btn.add_theme_stylebox_override("normal", nsb)
+		ns.shadow_color = Color(accent.r, accent.g, accent.b, 0.45)
+		ns.shadow_size = 5
+	var hs: StyleBoxFlat = ns.duplicate() as StyleBoxFlat
+	hs.bg_color = Color(0.08, 0.28, 0.42, 0.98)
+	hs.border_color = accent.lightened(0.35)
+	hs.set_border_width_all(2)
+	btn.add_theme_stylebox_override("normal", ns)
+	btn.add_theme_stylebox_override("hover", hs)
+	btn.add_theme_stylebox_override("pressed", hs)
+	btn.add_theme_stylebox_override("disabled", ns)
+	btn.add_theme_color_override("font_color", Color(0.96, 1.0, 1.0) if is_active else (accent.lightened(0.25) if is_enabled else Color(0.40, 0.46, 0.50, 0.6)))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_disabled_color", Color(0.40, 0.46, 0.50, 0.6))
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if is_enabled else Control.CURSOR_ARROW
+
+	btn.mouse_entered.connect(func() -> void:
+		_hovered_action_title = "%s [%s]" % [full_title, hotkey]
+		_hovered_action_desc = desc
+		_update_dock_header_text()
+	)
+	btn.mouse_exited.connect(func() -> void:
+		_hovered_action_title = ""
+		_hovered_action_desc = ""
+		_update_dock_header_text()
+	)
 	btn.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		cb.call()
 	)
 	_dock_actions_hbox.add_child(btn)
+
+
+# ---------- Zone 7 Refresh: Enemy Roster Rail ----------
+func _refresh_enemy_roster() -> void:
+	for c: Node in _enemy_list_vbox.get_children():
+		c.queue_free()
+
+	var alive_list: Array[Dictionary] = []
+	var boss_unit: Dictionary = {}
+	for e: Dictionary in _engine.enemies:
+		if not bool(e.get("alive", false)):
+			continue
+		if bool(e.get("is_boss", false)):
+			boss_unit = e
+		alive_list.append(e)
+
+	var struct_list: Array[Dictionary] = []
+	for obj: Dictionary in _engine.objectives:
+		if bool(obj.get("completed", false)):
+			continue
+		var ot: String = str(obj.get("type", ""))
+		if ot == "base" or ot == "destroy_structure":
+			struct_list.append(obj)
+
+	var attackable_set: Dictionary = {}
+	if _engine.phase == "squad" and _engine.mission_status == "active":
+		for ap_t: Vector2i in _engine.get_attackable_tiles():
+			attackable_set[ap_t] = true
+
+	if not boss_unit.is_empty():
+		_enemy_boss_name_lbl.text = str(boss_unit.get("name", "BOSS")).to_upper()
+		_enemy_boss_meta_lbl.text = "HP %d/%d  •  %d FOES" % [int(boss_unit.get("hp", 0)), int(boss_unit.get("max_hp", 1)), alive_list.size()]
+		_enemy_boss_name_lbl.add_theme_color_override("font_color", GothicStyle.TOXIC_GREEN.lightened(0.25))
+	elif not alive_list.is_empty():
+		_enemy_boss_name_lbl.text = "HOSTILE FORCES"
+		if not struct_list.is_empty():
+			_enemy_boss_meta_lbl.text = "%d FOES • %d BASES" % [alive_list.size(), struct_list.size()]
+		else:
+			_enemy_boss_meta_lbl.text = "%d ACTIVE TARGETS" % alive_list.size()
+		_enemy_boss_name_lbl.add_theme_color_override("font_color", GothicStyle.TOXIC_GREEN.lightened(0.25))
+	elif not struct_list.is_empty():
+		_enemy_boss_name_lbl.text = "OBJECTIVE TARGETS"
+		_enemy_boss_meta_lbl.text = "%d STRUCTURES LEFT" % struct_list.size()
+		_enemy_boss_name_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
+	else:
+		_enemy_boss_name_lbl.text = "HOSTILE FORCES"
+		_enemy_boss_meta_lbl.text = "SECTOR CLEAR"
+		_enemy_boss_name_lbl.add_theme_color_override("font_color", GothicStyle.EMERALD_BRIGHT)
+
+	# Sort: boss first, then lowest HP so focus targets sit prominently
+	alive_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ab: bool = bool(a.get("is_boss", false))
+		var bb: bool = bool(b.get("is_boss", false))
+		if ab != bb:
+			return ab
+		return int(a.get("hp", 999)) < int(b.get("hp", 999))
+	)
+
+	var shown_count: int = 0
+	var max_total: int = 5
+	var max_show_enemies: int = mini(max_total, alive_list.size())
+	if not struct_list.is_empty() and max_show_enemies > max_total - mini(struct_list.size(), 2):
+		max_show_enemies = max_total - mini(struct_list.size(), 2)
+	for idx: int in range(max_show_enemies):
+		shown_count += 1
+		var e: Dictionary = alive_list[idx]
+		var is_boss: bool = bool(e.get("is_boss", false))
+		var is_exec: bool = _engine.is_enemy_executable(e)
+		var border_col: Color = GothicStyle.GOLD_BRIGHT if is_exec else (GothicStyle.CRIMSON if is_boss else GothicStyle.TOXIC_GREEN)
+
+		var card: PanelContainer = PanelContainer.new()
+		card.custom_minimum_size = Vector2(174, 38)
+		var csb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(Color(0.06, 0.11, 0.04), border_col, 0.88, 6, 2 if (is_boss or is_exec) else 1)
+		csb.content_margin_left = 6
+		csb.content_margin_right = 6
+		csb.content_margin_top = 3
+		csb.content_margin_bottom = 3
+		card.add_theme_stylebox_override("panel", csb)
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var epos: Vector2i = e.get("pos", Vector2i.ZERO) as Vector2i
+		card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				GothicStyle.play_click_safe(self)
+				if _camera_rig != null and _camera_rig.has_method("focus_world"):
+					var wp: Vector3 = GameData.grid_to_world(epos, _engine.get_tile_elevation(epos))
+					_camera_rig.call("focus_world", wp)
+		)
+		_enemy_list_vbox.add_child(card)
+
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(row)
+
+		# Red circular armor badge
+		var arm_val: int = int(e.get("armor", 0))
+		var arm_pill: PanelContainer = PanelContainer.new()
+		arm_pill.custom_minimum_size = Vector2(20, 20)
+		arm_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		arm_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		arm_pill.add_theme_stylebox_override("panel", GothicStyle.make_circle_badge_style(Color(0.45, 0.08, 0.08, 0.95), Color(1.0, 0.34, 0.28), 1))
+		var arm_lbl: Label = Label.new()
+		arm_lbl.text = str(arm_val)
+		arm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		arm_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		arm_lbl.add_theme_font_size_override("font_size", 9)
+		arm_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.90))
+		arm_pill.add_child(arm_lbl)
+		row.add_child(arm_pill)
+
+		var info: VBoxContainer = VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.alignment = BoxContainer.ALIGNMENT_CENTER
+		info.add_theme_constant_override("separation", 2)
+		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(info)
+
+		var nm_lbl: Label = Label.new()
+		nm_lbl.text = ("EXEC! " if is_exec else "") + str(e.get("name", "FOE")).to_upper()
+		nm_lbl.clip_text = true
+		nm_lbl.add_theme_font_size_override("font_size", 8)
+		nm_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if is_exec else Color(0.92, 0.98, 0.80))
+		info.add_child(nm_lbl)
+
+		var hp: int = maxi(0, int(e.get("hp", 0)))
+		var mhp: int = maxi(1, int(e.get("max_hp", 1)))
+		var bar: ProgressBar = ProgressBar.new()
+		bar.custom_minimum_size = Vector2(0, 5)
+		bar.show_percentage = false
+		bar.max_value = float(mhp)
+		bar.value = float(hp)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
+		bg_sb.bg_color = Color(0.10, 0.14, 0.06, 0.95)
+		var fg_sb: StyleBoxFlat = StyleBoxFlat.new()
+		fg_sb.bg_color = Color(1.0, 0.30, 0.22) if is_boss else GothicStyle.TOXIC_GREEN
+		bar.add_theme_stylebox_override("background", bg_sb)
+		bar.add_theme_stylebox_override("fill", fg_sb)
+		info.add_child(bar)
+
+		var hp_num: Label = Label.new()
+		hp_num.text = str(hp)
+		hp_num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hp_num.add_theme_font_size_override("font_size", 10)
+		hp_num.add_theme_color_override("font_color", Color(0.92, 0.98, 0.82))
+		row.add_child(hp_num)
+
+	# Remaining destroyable structure cards (Ork Bases / Relays / Beacons)
+	for s_obj: Dictionary in struct_list:
+		if shown_count >= max_total:
+			break
+		shown_count += 1
+		var spos: Vector2i = s_obj.get("pos", Vector2i.ZERO) as Vector2i
+		var s_in_range: bool = attackable_set.has(spos)
+		var s_border: Color = GothicStyle.AMBER if s_in_range else Color(0.85, 0.36, 0.22)
+		var s_card: PanelContainer = PanelContainer.new()
+		s_card.custom_minimum_size = Vector2(174, 38)
+		var sc_sb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(Color(0.14, 0.06, 0.03), s_border, 0.92, 6, 2 if s_in_range else 1)
+		sc_sb.content_margin_left = 6
+		sc_sb.content_margin_right = 6
+		sc_sb.content_margin_top = 3
+		sc_sb.content_margin_bottom = 3
+		s_card.add_theme_stylebox_override("panel", sc_sb)
+		s_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		s_card.tooltip_text = "Click to focus%s" % (" & FIRE!" if (s_in_range and _engine.action_mode == "attack") else " structure")
+		s_card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				GothicStyle.play_click_safe(self)
+				if _camera_rig != null and _camera_rig.has_method("focus_world"):
+					var wp_s: Vector3 = GameData.grid_to_world(spos, _engine.get_tile_elevation(spos))
+					_camera_rig.call("focus_world", wp_s)
+				if _engine.phase == "squad" and _engine.mission_status == "active" and _engine.get_attackable_tiles().has(spos):
+					if _engine.action_mode == "attack":
+						_engine.handle_tile_tap(spos)
+					elif _engine.action_mode == "move":
+						_engine.set_hovered_tile(spos)
+		)
+		_enemy_list_vbox.add_child(s_card)
+
+		var s_row: HBoxContainer = HBoxContainer.new()
+		s_row.add_theme_constant_override("separation", 5)
+		s_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s_card.add_child(s_row)
+
+		var b_pill: PanelContainer = PanelContainer.new()
+		b_pill.custom_minimum_size = Vector2(20, 20)
+		b_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b_pill.add_theme_stylebox_override("panel", GothicStyle.make_circle_badge_style(Color(0.38, 0.14, 0.04, 0.96), s_border, 1))
+		var b_lbl: Label = Label.new()
+		b_lbl.text = "B"
+		b_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		b_lbl.add_theme_font_size_override("font_size", 9)
+		b_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if s_in_range else Color(1.0, 0.84, 0.68))
+		b_pill.add_child(b_lbl)
+		s_row.add_child(b_pill)
+
+		var s_info: VBoxContainer = VBoxContainer.new()
+		s_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s_info.alignment = BoxContainer.ALIGNMENT_CENTER
+		s_info.add_theme_constant_override("separation", 2)
+		s_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s_row.add_child(s_info)
+
+		var s_title: String = str(s_obj.get("label", "ORK BASE" if str(s_obj.get("type", "")) == "base" else "RELAY")).to_upper()
+		if s_title.contains("BEACON"):
+			s_title = "BEACON"
+		var sn_lbl: Label = Label.new()
+		sn_lbl.text = ("FIRE! " if s_in_range else "") + s_title
+		sn_lbl.clip_text = true
+		sn_lbl.add_theme_font_size_override("font_size", 8)
+		sn_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if s_in_range else Color(1.0, 0.80, 0.62))
+		s_info.add_child(sn_lbl)
+
+		var s_hp: int = maxi(0, int(s_obj.get("hp", 0)))
+		var s_mhp: int = maxi(1, int(s_obj.get("max_hp", BattleEngine.BASE_HP_MAX)))
+		var s_bar: ProgressBar = ProgressBar.new()
+		s_bar.custom_minimum_size = Vector2(0, 5)
+		s_bar.show_percentage = false
+		s_bar.max_value = float(s_mhp)
+		s_bar.value = float(s_hp)
+		s_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sbg: StyleBoxFlat = StyleBoxFlat.new()
+		sbg.bg_color = Color(0.16, 0.08, 0.04, 0.95)
+		var sfg: StyleBoxFlat = StyleBoxFlat.new()
+		sfg.bg_color = GothicStyle.AMBER if s_in_range else Color(0.95, 0.44, 0.20)
+		s_bar.add_theme_stylebox_override("background", sbg)
+		s_bar.add_theme_stylebox_override("fill", sfg)
+		s_info.add_child(s_bar)
+
+		var s_hp_lbl: Label = Label.new()
+		s_hp_lbl.text = "%d/%d" % [s_hp, s_mhp]
+		s_hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		s_hp_lbl.add_theme_font_size_override("font_size", 9)
+		s_hp_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if s_in_range else Color(1.0, 0.84, 0.68))
+		s_row.add_child(s_hp_lbl)
 
 
 func _on_log_added(entry: Dictionary) -> void:
@@ -1238,20 +1818,24 @@ func _focus_selected_hero() -> void:
 		return
 	var p: Vector2i = h.get("pos", Vector2i.ZERO)
 	var elev: int = _engine.get_tile_elevation(p)
-	var wp: Vector3 = Vector3((float(p.x) - 8.5) * 2.0, float(elev) * 0.95, (float(p.y) - 6.5) * 2.0)
-	var gd: Node = get_node_or_null("/root/GameData")
-	if gd != null and gd.has_method("grid_to_world"):
-		wp = gd.call("grid_to_world", p, elev) as Vector3
+	var wp: Vector3 = GameData.grid_to_world(p, elev)
 	if _camera_rig.has_method("focus_world"):
 		_camera_rig.call("focus_world", wp)
+
+
+func _go_scene(path: String, title: String, hold: bool = false) -> void:
+	if has_node("/root/SceneTransition"):
+		get_node("/root/SceneTransition").call("transition_to_scene", path, title, hold)
+	else:
+		get_tree().change_scene_to_file(path)
 
 
 func _on_next_operation() -> void:
 	if has_node("/root/CampaignManager") and _engine != null:
 		var cm: Node = get_node("/root/CampaignManager")
 		cm.set("pending_mission_index", clampi(_engine.mission_index + 1, 0, 3))
-	get_tree().change_scene_to_file("res://scenes/war_room.tscn")
+	_go_scene("res://scenes/war_room.tscn", "ADVANCING TO WAR ROOM...")
 
 
 func _on_retry_operation() -> void:
-	get_tree().change_scene_to_file("res://scenes/battlefield.tscn")
+	_go_scene("res://scenes/battlefield.tscn", "REDEPLOYING DROP PODS...", true)

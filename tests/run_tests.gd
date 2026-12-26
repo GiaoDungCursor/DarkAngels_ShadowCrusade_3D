@@ -45,6 +45,7 @@ func _init() -> void:
 	_test_pod_activation_ap_refill()
 	_test_aegis_shield_and_force_strike()
 	_test_3d_models_and_animations()
+	_test_post_enemy_clear_base_destruction()
 
 	print("========================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [_passed, _failed])
@@ -520,10 +521,20 @@ func _test_free_dash_and_smart_click() -> void:
 	var reach_after: Array[Vector2i] = be.get_reachable_tiles()
 	_assert_true(not reach_after.is_empty(), "Reachable tiles remain available after 1st move (Dash allowed)")
 
-	# Smart click moves in attack mode!
+	# Strict target safety in attack mode: empty tile click does NOT move hero
+	var rej_atk_empty: Array[String] = [""]
+	var conn_cb: Callable = func(reason: String, _tile: Vector2i) -> void:
+		rej_atk_empty[0] = reason
+	be.action_rejected.connect(conn_cb)
 	be.action_mode = "attack"
 	be.handle_tile_tap(Vector2i(5, 6))
-	_assert_true(be.squad[0]["pos"] == Vector2i(5, 6) and int(be.squad[0]["ap"]) == 1, "Smart click moves hero while in attack mode (1 AP left)")
+	_assert_true(be.squad[0]["pos"] == Vector2i(4, 6) and int(be.squad[0]["ap"]) == 2 and be.action_mode == "attack" and rej_atk_empty[0].contains("No target"), "Attack mode rejects empty tile click without moving hero", "pos=%s ap=%d mode=%s msg='%s'" % [str(be.squad[0]["pos"]), int(be.squad[0]["ap"]), be.action_mode, rej_atk_empty[0]])
+	be.action_rejected.disconnect(conn_cb)
+
+	# Switching back to move mode dashes cleanly
+	be.set_action_mode("move")
+	be.handle_tile_tap(Vector2i(5, 6))
+	_assert_true(be.squad[0]["pos"] == Vector2i(5, 6) and int(be.squad[0]["ap"]) == 1, "Switching back to move mode dashes cleanly (1 AP left)")
 
 	# action_rejected fires when clicking out-of-range enemy
 	var rej_reason: Array[String] = [""]
@@ -977,3 +988,69 @@ func _test_3d_models_and_animations() -> void:
 		var root_node: Node = rig.get("root") as Node
 		if root_node != null:
 			root_node.free()
+
+
+func _test_post_enemy_clear_base_destruction() -> void:
+	print("\n[27] Post-Enemy-Clear Ork Base Targeting & Destruction Regression")
+	var be: Node = _make_engine(0)
+	# Kill all 6 enemies (including Warboss Grimjaw)
+	for i: int in range(be.enemies.size()):
+		be._apply_damage_to_enemy(i, 9999, true, "Sweep", true)
+	_assert_true(be.boss_defeated and be.mission_status == "active", "Killing all enemies leaves mission active while Bases remain")
+
+	# Destroy Base #1 at (13, 1)
+	be._damage_structure_at(Vector2i(13, 1), 999)
+	be._check_mission_end()
+	_assert_true(be.active_bases.size() == 2 and be.mission_status == "active", "After destroying 1 Base, 2 Bases remain active", "left=%d status=%s" % [be.active_bases.size(), be.mission_status])
+
+	# Place Azrael Varro in weapon range & LOS of Base (13, 6)
+	be.squad[0]["pos"] = Vector2i(10, 6)
+	be.squad[0]["ap"] = 3
+	be.selected_hero_index = 0
+	be.set_action_mode("attack")
+	var atk_tiles: Array[Vector2i] = be.get_attackable_tiles()
+	_assert_true(atk_tiles.has(Vector2i(13, 6)), "Ork Base (13,6) is listed in get_attackable_tiles()", str(atk_tiles))
+
+	# Empty click in attack mode must NOT move hero
+	be.handle_tile_tap(Vector2i(9, 6))
+	_assert_true(be.squad[0]["pos"] == Vector2i(10, 6) and be.action_mode == "attack", "Missed click in attack mode keeps hero stationary and armed")
+
+	# Clicking Base (13,6) damages it and keeps attack mode active while AP > 0
+	var hp_before: int = int(be.base_hp[Vector2i(13, 6)])
+	be.handle_tile_tap(Vector2i(13, 6))
+	var hp_after_shot: int = int(be.base_hp[Vector2i(13, 6)])
+	_assert_true(hp_after_shot < hp_before and be.action_mode == "attack" and int(be.squad[0]["ap"]) == 2, "handle_tile_tap(Base) damages base and keeps attack mode armed", "hp %d->%d ap=%d mode=%s" % [hp_before, hp_after_shot, int(be.squad[0]["ap"]), be.action_mode])
+
+	# Plasma Volley skill damages Base (13, 6)
+	be.selected_skill_id = "plasma_volley"
+	be.action_mode = "skill"
+	_assert_true(be.use_skill(Vector2i(13, 6)) and int(be.base_hp[Vector2i(13, 6)]) < hp_after_shot, "Plasma Volley damages Ork Base")
+
+	# Galen's Mind Worm & Aversion Hex also damage structures
+	var be_g: Node = _BE.new()
+	be_g.call("set_game_data_ref", _gd)
+	be_g.call("set_deterministic_seed", 99)
+	be_g.call("start_mission", 0, ["galen", "azrael_varro", "iolan", "rusk"], [], Vector2i(2, 6), "scout", _cm)
+	be_g.squad[0]["pos"] = Vector2i(10, 6)
+	be_g.squad[0]["ap"] = 3
+	be_g.command_points = 8
+	be_g.selected_hero_index = 0
+	var g_hp0: int = int(be_g.base_hp[Vector2i(13, 6)])
+	be_g.selected_skill_id = "mind_worm"
+	be_g.action_mode = "skill"
+	var mw_ok: bool = be_g.use_skill(Vector2i(13, 6))
+	var g_hp1: int = int(be_g.base_hp[Vector2i(13, 6)])
+	_assert_true(mw_ok and g_hp1 < g_hp0, "Mind Worm damages destroyable structure", "hp %d->%d" % [g_hp0, g_hp1])
+	be_g.selected_skill_id = "aversion_hex"
+	be_g.action_mode = "skill"
+	var ah_ok: bool = be_g.use_skill(Vector2i(13, 6))
+	var g_hp2: int = int(be_g.base_hp[Vector2i(13, 6)])
+	_assert_true(ah_ok and g_hp2 < g_hp1, "Aversion Hex damages destroyable structure", "hp %d->%d" % [g_hp1, g_hp2])
+	be_g.free()
+
+	# Destroy remaining 2 bases -> Victory triggers cleanly
+	be._damage_structure_at(Vector2i(13, 6), 999)
+	be._damage_structure_at(Vector2i(13, 11), 999)
+	be._check_mission_end()
+	_assert_true(be.active_bases.is_empty() and be.mission_status == "victory", "Destroying final 2 bases triggers clean Victory", "bases=%d status=%s" % [be.active_bases.size(), be.mission_status])
+	be.free()

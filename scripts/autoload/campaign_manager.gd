@@ -59,7 +59,8 @@ func _reset_defaults() -> void:
 		"show_grid": true,
 		"show_threat": true,
 		"show_intents": true,
-		"camera_shake": true
+		"camera_shake": true,
+		"auto_cutscenes": true
 	}
 	pending_mission_index = 0
 	pending_active_hero_ids = ["azrael_varro", "iolan", "marek", "rusk"]

@@ -145,7 +145,11 @@ func _draw() -> void:
 		if not bombed_turns.has(bpos) or tl < int(bombed_turns[bpos]):
 			bombed_turns[bpos] = tl
 
-	# Collect all screen-space markers to resolve overlaps cleanly!
+	var attackable_set: Dictionary = {}
+	if _engine.phase == "squad" and _engine.mission_status == "active":
+		for ap_t: Vector2i in _engine.get_attackable_tiles():
+			attackable_set[ap_t] = true
+
 	var items: Array[Dictionary] = []
 	var drawn_bomb_tiles: Dictionary = {}
 
@@ -174,6 +178,7 @@ func _draw() -> void:
 			"h": 34.0,
 			"obj": obj,
 			"is_bombed": is_bombed,
+			"in_range": attackable_set.has(opos),
 			"bomb_turns": int(bombed_turns.get(opos, 1))
 		})
 
@@ -191,7 +196,7 @@ func _draw() -> void:
 		items.append({
 			"kind": "enemy",
 			"sp": sp,
-			"h": 46.0 if bool(e.get("is_boss", false)) else (42.0 if is_exec else 32.0),
+			"h": 44.0 if bool(e.get("is_boss", false)) else (40.0 if is_exec else 28.0),
 			"unit": e,
 			"intent": intent_by_uid.get(e_uid, {})
 		})
@@ -209,13 +214,12 @@ func _draw() -> void:
 		items.append({
 			"kind": "hero",
 			"sp": sp,
-			"h": 28.0,
+			"h": 24.0,
 			"unit": h,
 			"slot_num": i + 1,
 			"is_sel": (i == _engine.selected_hero_index)
 		})
 
-	# 2-pass bottom-to-top vertical de-overlap so HP bars & base headers never collide!
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return (a["sp"] as Vector2).y > (b["sp"] as Vector2).y
 	)
@@ -226,12 +230,11 @@ func _draw() -> void:
 			for j: int in range(i):
 				var sp_j: Vector2 = items[j]["sp"] as Vector2
 				var h_j: float = float(items[j]["h"])
-				if absf(sp_i.x - sp_j.x) < 88.0:
-					var min_gap: float = maxf(28.0, (h_i + h_j) * 0.56)
+				if absf(sp_i.x - sp_j.x) < 82.0:
+					var min_gap: float = maxf(24.0, (h_i + h_j) * 0.52)
 					if sp_i.y > sp_j.y - min_gap and sp_i.y <= sp_j.y + min_gap:
 						sp_i.y = sp_j.y - min_gap
-			# Clamp inside safe HUD play area so top bar doesn't hide pushed-up markers
-			sp_i.y = maxf(76.0, sp_i.y)
+			sp_i.y = maxf(88.0, sp_i.y)
 			items[i]["sp"] = sp_i
 
 	for item: Dictionary in items:
@@ -244,8 +247,7 @@ func _draw() -> void:
 				var label_raw: String = str(obj.get("label", "BASE" if str(obj.get("type", "")) == "base" else "NODE")).to_upper()
 				if label_raw.contains("BEACON"):
 					label_raw = "BEACON"
-				var bar_title: String = "%s  %d/%d" % [label_raw, hp, max_hp]
-				_draw_structure_hp_bar(sp, bar_title, hp, max_hp, bool(item["is_bombed"]))
+				_draw_structure_hp_bar(sp, "%s %d/%d" % [label_raw, hp, max_hp], hp, max_hp, bool(item["is_bombed"]), bool(item.get("in_range", false)))
 				if bool(item["is_bombed"]):
 					_draw_melta_badge(sp + Vector2(0.0, -34.0), int(item["bomb_turns"]))
 			"enemy":
@@ -253,7 +255,6 @@ func _draw() -> void:
 			"hero":
 				_draw_hero_marker(sp, item["unit"] as Dictionary, int(item["slot_num"]), bool(item["is_sel"]))
 
-	# Non-objective Melta bomb badges
 	for bpos_key: Variant in bombed_turns.keys():
 		var bpos: Vector2i = bpos_key as Vector2i
 		if drawn_bomb_tiles.has(bpos):
@@ -266,8 +267,11 @@ func _draw() -> void:
 			continue
 		_draw_melta_badge(sp_b, int(bombed_turns[bpos]))
 
-	# Floating combat preview card next to hovered attack target
+	# Chaos Gate Overhead Target Preview Card
 	_draw_floating_combat_preview(cam)
+
+	# Destination AP floating badge when moving on hovered tile
+	_draw_move_cursor_badge(cam)
 
 	# Floating combat numbers
 	for ft: Dictionary in _floating_texts:
@@ -293,6 +297,24 @@ func _draw() -> void:
 		draw_string(_header_font, draw_pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(col.r, col.g, col.b, alpha))
 
 
+func _draw_move_cursor_badge(cam: Camera3D) -> void:
+	if _engine.phase != "squad" or _engine.mission_status != "active" or _engine.action_mode != "move":
+		return
+	var hov: Vector2i = _engine.hovered_tile
+	if not TacticalPathfinder.is_inside(hov):
+		return
+	var path: Array[Vector2i] = _engine.get_preview_path(hov)
+	if path.size() <= 1:
+		return
+	var wp: Vector3 = _grid_to_world_pos(hov) + Vector3(0.0, 0.65, 0.0)
+	if cam.is_position_behind(wp):
+		return
+	var sp: Vector2 = cam.unproject_position(wp)
+	draw_circle(sp, 12.0, Color(0.04, 0.22, 0.32, 0.94))
+	draw_arc(sp, 12.0, 0.0, TAU, 24, GothicStyle.ICE_CYAN_BRIGHT, 1.8)
+	draw_string(_header_font, sp + Vector2(-4.0, 4.5), "1", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 1.0, 1.0))
+
+
 func _draw_floating_combat_preview(cam: Camera3D) -> void:
 	if _engine.phase != "squad" or _engine.mission_status != "active":
 		return
@@ -302,98 +324,130 @@ func _draw_floating_combat_preview(cam: Camera3D) -> void:
 	var preview: Dictionary = _engine.preview_attack(hov)
 	if preview.is_empty():
 		return
-	var wp: Vector3 = _grid_to_world_pos(hov) + Vector3(0.0, 2.2, 0.0)
-	if cam.is_position_behind(wp):
+	var target_e: Dictionary = _engine.get_enemy_at(hov)
+	var head_wp: Vector3 = _get_unit_head_pos(target_e, false) if not target_e.is_empty() else (_grid_to_world_pos(hov) + Vector3(0.0, 3.65, 0.0))
+	if cam.is_position_behind(head_wp):
 		return
-	var sp: Vector2 = cam.unproject_position(wp)
-	var is_exec_preview: bool = bool(preview.get("can_execute", false))
-	var card_w: float = 228.0 if is_exec_preview else 216.0
-	var card_h: float = 68.0
-	var cx: float = clampf(sp.x + 28.0, 218.0, size.x - card_w - 260.0)
-	var cy: float = clampf(sp.y - 34.0, 70.0, size.y - card_h - 118.0)
+	var anchor_sp: Vector2 = cam.unproject_position(head_wp)
 
-	# Determine lethal / kill chance against enemy or structure
+	var is_exec_preview: bool = bool(preview.get("can_execute", false))
+	var card_w: float = 228.0
+	var card_h: float = 64.0
+	var lift_y: float = 32.0 if not target_e.is_empty() else 54.0
+	var cx: float = clampf(anchor_sp.x - card_w * 0.5, 196.0, size.x - card_w - 196.0)
+	var cy: float = clampf(anchor_sp.y - card_h - lift_y, 96.0, size.y - card_h - 140.0)
+
 	var target_hp: int = 9999
+	var target_max_hp: int = 9999
+	var target_arm: int = 0
 	var is_boss_target: bool = false
-	var e: Dictionary = _engine.get_enemy_at(hov)
-	if not e.is_empty():
-		target_hp = int(e.get("hp", 9999))
-		is_boss_target = bool(e.get("is_boss", false))
+	if not target_e.is_empty():
+		target_hp = maxi(1, int(target_e.get("hp", 100)))
+		target_max_hp = maxi(target_hp, int(target_e.get("max_hp", 100)))
+		target_arm = int(target_e.get("armor", 0))
+		is_boss_target = bool(target_e.get("is_boss", false))
 	elif _engine.base_hp.has(hov):
-		target_hp = int(_engine.base_hp[hov])
+		target_hp = maxi(1, int(_engine.base_hp[hov]))
+		target_max_hp = maxi(target_hp, BattleEngine.BASE_HP_MAX)
+		for obj: Dictionary in _engine.objectives:
+			if obj.get("pos", Vector2i(-99, -99)) == hov:
+				target_max_hp = maxi(target_hp, int(obj.get("max_hp", BattleEngine.BASE_HP_MAX)))
+				break
 	else:
 		for obj: Dictionary in _engine.objectives:
 			if not bool(obj.get("completed", false)) and obj.get("pos", Vector2i(-99, -99)) == hov:
-				target_hp = int(obj.get("hp", 9999))
+				target_hp = maxi(1, int(obj.get("hp", 100)))
+				target_max_hp = maxi(target_hp, int(obj.get("max_hp", 100)))
 				break
+
 	var min_d: int = int(preview.get("min_dmg", 0))
 	var max_d: int = int(preview.get("max_dmg", 0))
 	var crit: int = int(preview.get("crit_chance", 0))
 	var stun_d: int = int(preview.get("stun_damage", 0))
-	var is_force: bool = bool(preview.get("force_strike", false))
 	var is_lethal: bool = min_d >= target_hp
-	var kill_chance: bool = (not is_lethal and max_d >= target_hp)
 
+	var border_col: Color = GothicStyle.GOLD_BRIGHT if (is_exec_preview or is_lethal) else GothicStyle.TOXIC_GREEN
+	var bg_col: Color = Color(0.05, 0.08, 0.04, 0.94) if not is_exec_preview else Color(0.14, 0.10, 0.02, 0.96)
+
+	# Chamfered card body + downward pointer triangle
 	var rect: Rect2 = Rect2(cx, cy, card_w, card_h)
-	draw_rect(rect, Color(0.06, 0.04, 0.01, 0.95) if is_exec_preview else Color(0.03, 0.05, 0.06, 0.93), true)
-	var border_col: Color = Color(1.0, 0.86, 0.20) if (is_exec_preview or is_lethal) else (GothicStyle.CYAN if is_force else GothicStyle.GOLD)
-	draw_rect(rect, border_col, false, 2.2 if is_exec_preview else (1.8 if is_lethal else 1.2))
+	draw_rect(rect, bg_col, true)
+	draw_rect(rect, border_col, false, 2.0)
+	var tri_x: float = clampf(anchor_sp.x, cx + 18.0, cx + card_w - 18.0)
+	var tri_pts: PackedVector2Array = PackedVector2Array([
+		Vector2(tri_x - 8.0, cy + card_h),
+		Vector2(tri_x + 8.0, cy + card_h),
+		Vector2(tri_x, cy + card_h + 10.0)
+	])
+	draw_colored_polygon(tri_pts, border_col)
 
 	if is_exec_preview:
-		draw_string(_header_font, Vector2(cx + 10.0, cy + 21.0), "EXECUTE!", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.90, 0.24))
+		draw_string(_header_font, Vector2(cx + 12.0, cy + 23.0), "EXECUTE!", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, GothicStyle.GOLD_BRIGHT)
 		var eff_txt: String = ("%d TRUE DMG" % BattleEngine.EXECUTE_BOSS_DAMAGE) if is_boss_target else "INSTANT KILL"
-		draw_string(_font, Vector2(cx + 10.0, cy + 40.0), "%s  •  +1 SQUAD AP" % eff_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GothicStyle.IVORY)
-		draw_string(_font, Vector2(cx + 10.0, cy + 57.0), "+1 CP  •  CLICK TO FINISH (1 AP)", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, GothicStyle.CYAN)
+		draw_string(_font, Vector2(cx + 12.0, cy + 42.0), "%s  •  +1 SQUAD AP  •  +1 CP" % eff_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GothicStyle.IVORY)
 		return
 
-	var dmg_txt: String = "DMG %d–%d" % [min_d, max_d]
-	draw_string(_header_font, Vector2(cx + 9.0, cy + 20.0), dmg_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.90, 0.28) if is_force else GothicStyle.AMBER)
-	if is_lethal:
-		draw_string(_font, Vector2(cx + card_w - 72.0, cy + 20.0), "LETHAL!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.90, 0.30))
-	elif is_force:
-		draw_string(_font, Vector2(cx + card_w - 78.0, cy + 20.0), "FORCE +12", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, GothicStyle.CYAN)
-	elif kill_chance:
-		draw_string(_font, Vector2(cx + card_w - 80.0, cy + 20.0), "KILL CHANCE", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.62, 0.26))
+	# Left red circular armor badge
+	var arm_c: Vector2 = Vector2(cx + 22.0, cy + 22.0)
+	draw_circle(arm_c, 12.0, Color(0.46, 0.08, 0.08, 0.96))
+	draw_arc(arm_c, 12.0, 0.0, TAU, 20, Color(1.0, 0.36, 0.28), 1.6)
+	draw_string(_header_font, arm_c + Vector2(-4.0, 4.5), str(target_arm), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.95, 0.90))
 
-	var meta_txt: String = "100%% HIT  •  CRIT %d%%  •  STUN +%d" % [crit, stun_d]
-	draw_string(_font, Vector2(cx + 9.0, cy + 38.0), meta_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GothicStyle.IVORY)
+	# Center HP bar with pulsing red projected damage chunk
+	var bar_x: float = cx + 42.0
+	var bar_y: float = cy + 16.0
+	var bar_w: float = card_w - 100.0
+	var bar_h: float = 11.0
+	draw_rect(Rect2(bar_x, bar_y, bar_w, bar_h), Color(0.08, 0.12, 0.06, 0.98), true)
+	var cur_frac: float = clampf(float(target_hp) / float(target_max_hp), 0.0, 1.0)
+	var avg_d: int = int(round((float(min_d) + float(max_d)) * 0.5))
+	var rem_hp: int = maxi(0, target_hp - avg_d)
+	var rem_frac: float = clampf(float(rem_hp) / float(target_max_hp), 0.0, cur_frac)
+	draw_rect(Rect2(bar_x, bar_y, bar_w * rem_frac, bar_h), GothicStyle.TOXIC_GREEN, true)
+	var pulse_r: float = 0.65 + 0.35 * sin(_pulse_time * 8.5)
+	draw_rect(Rect2(bar_x + bar_w * rem_frac, bar_y, bar_w * (cur_frac - rem_frac), bar_h), Color(1.0, 0.20, 0.16, pulse_r), true)
+	draw_rect(Rect2(bar_x, bar_y, bar_w, bar_h), Color(0.0, 0.0, 0.0, 0.6), false, 1.0)
 
-	var badges: String = ""
+	# Right remaining HP number
+	var rem_txt: String = "KILL" if is_lethal else str(rem_hp)
+	draw_string(_header_font, Vector2(bar_x + bar_w + 8.0, cy + 25.5), rem_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, GothicStyle.GOLD_BRIGHT if is_lethal else Color(0.95, 1.0, 0.86))
+
+	# Compact tactical line underneath
+	var info_line: String = "DMG %d-%d  •  100%%  •  CRIT %d%%  •  STN +%d" % [min_d, max_d, crit, stun_d]
+	draw_string(_font, Vector2(cx + 12.0, cy + 43.0), info_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.88, 0.96, 0.90))
+
+	var tag_txt: String = ""
 	if bool(preview.get("high_ground", false)):
-		badges += "HIGH GROUND  "
+		tag_txt += "HIGH GROUND  "
 	if bool(preview.get("is_flanking", false)):
-		badges += "FLANKED"
+		tag_txt += "FLANKED"
 	elif str(preview.get("cover_label", "")) == "In Cover":
-		badges += "COVER -40%"
+		tag_txt += "COVER -40%"
 	else:
-		badges += "OPEN"
-	var b_col: Color = GothicStyle.GOLD_BRIGHT if bool(preview.get("high_ground", false)) else (GothicStyle.CYAN if bool(preview.get("is_flanking", false)) else GothicStyle.MUTED.lightened(0.2))
-	draw_string(_font, Vector2(cx + 9.0, cy + 56.0), badges.strip_edges(), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, b_col)
+		tag_txt += "OPEN"
+	var t_col: Color = GothicStyle.GOLD_BRIGHT if bool(preview.get("high_ground", false)) else (GothicStyle.ICE_CYAN_BRIGHT if bool(preview.get("is_flanking", false)) else Color(0.70, 0.82, 0.78))
+	draw_string(_font, Vector2(cx + 12.0, cy + 56.0), tag_txt.strip_edges(), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, t_col)
 
 
-func _draw_hero_marker(sp: Vector2, h: Dictionary, slot_num: int, is_sel: bool) -> void:
-	var bar_w: float = 68.0
-	var bar_h: float = 7.0
+func _draw_hero_marker(sp: Vector2, h: Dictionary, _slot_num: int, is_sel: bool) -> void:
+	# Minimal crisp Chaos Gate hero bar (cyan-blue + shield segment; chevron/AP only when selected)
+	var bar_w: float = 56.0
+	var bar_h: float = 6.0
 	var x0: float = sp.x - bar_w * 0.5
-	var y0: float = sp.y - 16.0
+	var y0: float = sp.y - 12.0
 
 	if is_sel:
 		var bob: float = sin(_pulse_time * 5.2) * 3.0
 		var cy: float = y0 - 11.0 + bob
 		var pts: PackedVector2Array = PackedVector2Array([
-			Vector2(sp.x - 6.0, cy - 5.0),
-			Vector2(sp.x + 6.0, cy - 5.0),
+			Vector2(sp.x - 5.5, cy - 5.0),
+			Vector2(sp.x + 5.5, cy - 5.0),
 			Vector2(sp.x, cy + 2.0)
 		])
-		draw_colored_polygon(pts, GothicStyle.GOLD_BRIGHT)
+		draw_colored_polygon(pts, GothicStyle.ICE_CYAN_BRIGHT)
 
-	var pill_rect: Rect2 = Rect2(x0 - 16.0, y0 - 3.0, bar_w + 20.0, bar_h + 12.0)
-	draw_rect(pill_rect, Color(0.03, 0.05, 0.05, 0.86), true)
-	draw_rect(pill_rect, GothicStyle.GOLD_BRIGHT if is_sel else GothicStyle.GOLD_DARK, false, 1.5 if is_sel else 1.0)
-
-	var num_txt: String = str(slot_num)
-	draw_rect(Rect2(x0 - 15.0, y0 - 2.0, 13.0, bar_h + 10.0), Color(0.09, 0.24, 0.15, 0.95), true)
-	draw_string(_font, Vector2(x0 - 11.5, y0 + 8.5), num_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, GothicStyle.GOLD_BRIGHT)
+	draw_rect(Rect2(x0 - 1.5, y0 - 1.5, bar_w + 3.0, bar_h + 3.0), Color(0.02, 0.05, 0.07, 0.90), true)
+	draw_rect(Rect2(x0 - 1.5, y0 - 1.5, bar_w + 3.0, bar_h + 3.0), GothicStyle.ICE_CYAN_BRIGHT if is_sel else Color(0.28, 0.74, 0.90, 0.72), false, 1.2 if is_sel else 0.9)
 
 	var hp: int = maxi(0, int(h.get("hp", 0)))
 	var max_hp: int = maxi(1, int(h.get("max_hp", 100)))
@@ -402,84 +456,78 @@ func _draw_hero_marker(sp: Vector2, h: Dictionary, slot_num: int, is_sel: bool) 
 	var hp_ratio: float = clampf(float(hp) / total_cap, 0.0, 1.0)
 	var sh_ratio: float = clampf(float(shield) / total_cap, 0.0, 1.0 - hp_ratio)
 
-	draw_rect(Rect2(x0 + 1.0, y0, bar_w - 2.0, bar_h), Color(0.08, 0.11, 0.10, 0.95), true)
-	draw_rect(Rect2(x0 + 1.0, y0, (bar_w - 2.0) * hp_ratio, bar_h), Color(0.22, 0.82, 0.44, 0.96), true)
+	draw_rect(Rect2(x0, y0, bar_w, bar_h), Color(0.04, 0.10, 0.14, 0.96), true)
+	draw_rect(Rect2(x0, y0, bar_w * hp_ratio, bar_h), Color(0.18, 0.78, 0.98, 0.98), true)
 	if shield > 0:
-		draw_rect(Rect2(x0 + 1.0 + (bar_w - 2.0) * hp_ratio, y0, (bar_w - 2.0) * sh_ratio, bar_h), GothicStyle.CYAN, true)
+		draw_rect(Rect2(x0 + bar_w * hp_ratio, y0, bar_w * sh_ratio, bar_h), Color(0.76, 0.98, 1.0, 0.98), true)
 
-	var ap: int = int(h.get("ap", 0))
-	var max_ap: int = maxi(3, int(h.get("max_ap", 3)))
-	var pip_count: int = maxi(ap, max_ap)
-	var pip_y: float = y0 + bar_h + 4.0
-	for p_idx: int in range(pip_count):
-		var px: float = x0 + 5.0 + float(p_idx) * 9.5
-		var diamond: PackedVector2Array = PackedVector2Array([
-			Vector2(px, pip_y - 3.0),
-			Vector2(px + 3.2, pip_y),
-			Vector2(px, pip_y + 3.0),
-			Vector2(px - 3.2, pip_y)
-		])
-		var pip_col: Color = Color(0.22, 0.24, 0.22, 0.72)
-		if p_idx < ap:
-			pip_col = Color(0.32, 0.96, 1.0) if p_idx >= max_ap else GothicStyle.GOLD_BRIGHT
-		draw_colored_polygon(diamond, pip_col)
+	if is_sel:
+		var ap: int = int(h.get("ap", 0))
+		var max_ap: int = maxi(3, int(h.get("max_ap", 3)))
+		var pip_count: int = maxi(ap, max_ap)
+		var pip_y: float = y0 + bar_h + 5.0
+		var start_x: float = sp.x - float(pip_count - 1) * 4.8
+		for p_idx: int in range(pip_count):
+			var px: float = start_x + float(p_idx) * 9.6
+			var pip_col: Color = Color(0.16, 0.24, 0.28, 0.75)
+			if p_idx < ap:
+				pip_col = GothicStyle.GOLD_BRIGHT if p_idx >= max_ap else GothicStyle.ICE_CYAN_BRIGHT
+			draw_circle(Vector2(px, pip_y), 2.8, pip_col)
 
 	var sts: Dictionary = h.get("statuses", {}) as Dictionary
 	if not sts.is_empty():
-		_draw_status_chips(Vector2(x0 - 14.0, y0 - 15.0), sts)
+		_draw_status_chips(Vector2(x0, y0 - 15.0), sts)
 
 
 func _draw_enemy_marker(sp: Vector2, e: Dictionary, intent: Dictionary) -> void:
+	# Minimal crisp Chaos Gate enemy bar: toxic lime-green HP + red circular armor badge on LEFT
 	var is_boss: bool = bool(e.get("is_boss", false))
 	var is_charged: bool = bool(intent.get("is_charged", false))
-	var show_warn: bool = (not intent.is_empty()) and (is_charged or (bool(intent.get("is_engaged", false)) and bool(intent.get("can_attack_now", false))))
-
-	var bar_w: float = 104.0 if is_boss else 58.0
-	var bar_h: float = 9.0 if is_boss else 6.0
+	var bar_w: float = 92.0 if is_boss else 54.0
+	var bar_h: float = 8.0 if is_boss else 6.0
 	var x0: float = sp.x - bar_w * 0.5
-	var y0: float = sp.y - (20.0 if is_boss else 14.0)
+	var y0: float = sp.y - (18.0 if is_boss else 12.0)
 
 	if is_boss:
 		var bname: String = str(e.get("name", "BOSS")).to_upper()
 		var ns: Vector2 = _header_font.get_string_size(bname, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-		var tag_rect: Rect2 = Rect2(sp.x - ns.x * 0.5 - 7.0, y0 - 16.0, ns.x + 14.0, 15.0)
-		draw_rect(tag_rect, Color(0.12, 0.03, 0.04, 0.92), true)
-		draw_rect(tag_rect, GothicStyle.GOLD, false, 1.0)
-		draw_string(_header_font, Vector2(sp.x - ns.x * 0.5, y0 - 4.5), bname, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GothicStyle.GOLD_BRIGHT)
+		var tag_rect: Rect2 = Rect2(sp.x - ns.x * 0.5 - 7.0, y0 - 17.0, ns.x + 14.0, 15.0)
+		draw_rect(tag_rect, Color(0.08, 0.04, 0.03, 0.92), true)
+		draw_rect(tag_rect, GothicStyle.TOXIC_GREEN, false, 1.0)
+		draw_string(_header_font, Vector2(sp.x - ns.x * 0.5, y0 - 5.5), bname, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GothicStyle.TOXIC_GREEN.lightened(0.32))
 
-	var pill_rect: Rect2 = Rect2(x0 - 3.0, y0 - 2.0, bar_w + 6.0, bar_h + 4.0)
-	draw_rect(pill_rect, Color(0.07, 0.03, 0.03, 0.88), true)
-	draw_rect(pill_rect, GothicStyle.GOLD_BRIGHT if is_boss else Color(0.65, 0.18, 0.16, 0.92), false, 1.5 if is_boss else 1.0)
+	draw_rect(Rect2(x0 - 1.5, y0 - 1.5, bar_w + 3.0, bar_h + 3.0), Color(0.03, 0.06, 0.02, 0.90), true)
+	draw_rect(Rect2(x0 - 1.5, y0 - 1.5, bar_w + 3.0, bar_h + 3.0), GothicStyle.GOLD_BRIGHT if is_boss else Color(0.42, 0.68, 0.14, 0.85), false, 1.2 if is_boss else 0.9)
 
 	var hp: int = maxi(0, int(e.get("hp", 0)))
 	var max_hp: int = maxi(1, int(e.get("max_hp", 1)))
 	var ratio: float = clampf(float(hp) / float(max_hp), 0.0, 1.0)
-	draw_rect(Rect2(x0, y0, bar_w, bar_h), Color(0.16, 0.05, 0.05, 0.95), true)
-	draw_rect(Rect2(x0, y0, bar_w * ratio, bar_h), Color(0.92, 0.24, 0.18, 0.98) if not is_boss else Color(0.98, 0.34, 0.16, 0.98), true)
+	draw_rect(Rect2(x0, y0, bar_w, bar_h), Color(0.08, 0.14, 0.05, 0.96), true)
+	draw_rect(Rect2(x0, y0, bar_w * ratio, bar_h), Color(0.98, 0.34, 0.16) if is_boss else GothicStyle.TOXIC_GREEN, true)
 
-	# Chaos Gate Stun Pips bar directly below HP bar
+	# Red circular armor badge anchored on the LEFT edge (Chaos Gate signature!)
+	var arm: int = int(e.get("armor", 0))
+	if arm > 0:
+		var ac: Vector2 = Vector2(x0 - 8.0, y0 + bar_h * 0.5)
+		draw_circle(ac, 7.5, Color(0.48, 0.07, 0.07, 0.96))
+		draw_arc(ac, 7.5, 0.0, TAU, 16, Color(1.0, 0.34, 0.28), 1.3)
+		draw_string(_font, ac + Vector2(-2.8, 3.3), str(arm), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0, 0.94, 0.90))
+
+	# Thin amber Stun pips right beneath HP bar
 	var max_stun: int = maxi(1, int(e.get("max_stun", 5 if is_boss else 2)))
 	var stun_hp: int = maxi(0, int(e.get("stun_hp", max_stun)))
 	var is_exec: bool = _engine.is_enemy_executable(e)
-	var pip_y: float = y0 + bar_h + 3.0
+	var pip_y: float = y0 + bar_h + 2.5
 	var pip_gap: float = 2.0
 	var pip_w: float = (bar_w - pip_gap * float(max_stun - 1)) / float(max_stun)
 	for s_idx: int in range(max_stun):
 		var px: float = x0 + float(s_idx) * (pip_w + pip_gap)
-		var p_col: Color = Color(0.20, 0.16, 0.08, 0.78)
+		var p_col: Color = Color(0.16, 0.14, 0.08, 0.72)
 		if is_exec:
-			var epulse: float = 0.72 + 0.28 * sin(_pulse_time * 9.0)
-			p_col = Color(1.0, 0.88, 0.20, epulse)
+			p_col = Color(1.0, 0.88, 0.20, 0.72 + 0.28 * sin(_pulse_time * 9.0))
 		elif s_idx < stun_hp:
 			p_col = Color(0.98, 0.76, 0.18, 0.94)
-		draw_rect(Rect2(px, pip_y, pip_w, 3.0), p_col, true)
-
-	var arm: int = int(e.get("armor", 0))
-	if arm > 0:
-		var ar_x: float = x0 + bar_w + 5.0
-		draw_rect(Rect2(ar_x, y0 - 2.0, 15.0, bar_h + 4.0), Color(0.10, 0.11, 0.13, 0.90), true)
-		draw_rect(Rect2(ar_x, y0 - 2.0, 15.0, bar_h + 4.0), Color(0.65, 0.68, 0.72, 0.75), false, 1.0)
-		draw_string(_font, Vector2(ar_x + 4.0, y0 + bar_h + 0.5), str(arm), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, GothicStyle.IVORY)
+		draw_rect(Rect2(px, pip_y, pip_w, 2.5), p_col, true)
 
 	if is_exec:
 		var ex_pulse: float = 0.78 + 0.22 * sin(_pulse_time * 9.5)
@@ -490,19 +538,12 @@ func _draw_enemy_marker(sp: Vector2, e: Dictionary, intent: Dictionary) -> void:
 		draw_rect(ex_rect, Color(0.24, 0.14, 0.01, 0.94), true)
 		draw_rect(ex_rect, Color(1.0, 0.88, 0.22, ex_pulse), false, 1.6)
 		draw_string(_header_font, Vector2(sp.x - ex_size.x * 0.5, ex_y + 12.0), ex_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.94, 0.42, 1.0))
-
-	if is_charged:
+	elif is_charged:
 		var pulse: float = 0.65 + 0.35 * sin(_pulse_time * 8.5)
-		var badge_rect: Rect2 = Rect2(x0 - 44.0, y0 - 3.0, 40.0, 14.0)
+		var badge_rect: Rect2 = Rect2(sp.x - 20.0, y0 - (34.0 if is_boss else 18.0), 40.0, 13.0)
 		draw_rect(badge_rect, Color(0.72, 0.08, 0.08, pulse), true)
 		draw_rect(badge_rect, Color(1.0, 0.42, 0.24, 1.0), false, 1.2)
-		draw_string(_font, Vector2(x0 - 39.0, y0 + 8.0), "SLAM!", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.96, 0.80, 1.0))
-	elif show_warn and not is_exec:
-		var pulse2: float = 0.65 + 0.35 * sin(_pulse_time * 7.5)
-		var wx: float = x0 - 14.0
-		var wy: float = y0 + bar_h * 0.5
-		draw_circle(Vector2(wx, wy), 6.5, Color(0.86, 0.12, 0.12, pulse2))
-		draw_string(_font, Vector2(wx - 2.2, wy + 4.0), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.96, 0.80, 1.0))
+		draw_string(_font, badge_rect.position + Vector2(5.0, 10.0), "SLAM!", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0, 0.96, 0.80))
 
 	var sts: Dictionary = e.get("statuses", {}) as Dictionary
 	if not sts.is_empty():
@@ -510,31 +551,30 @@ func _draw_enemy_marker(sp: Vector2, e: Dictionary, intent: Dictionary) -> void:
 		_draw_status_chips(Vector2(x0, sy), sts)
 
 
-func _draw_structure_hp_bar(sp: Vector2, title: String, hp: int, max_hp: int, is_bombed: bool) -> void:
-	var bar_w: float = 96.0
-	var bar_h: float = 8.0
-	var fsize: int = 9
-	var ts: Vector2 = _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
-	var frame_w: float = maxf(bar_w + 8.0, ts.x + 14.0)
+func _draw_structure_hp_bar(sp: Vector2, title: String, hp: int, max_hp: int, is_bombed: bool, in_range: bool = false) -> void:
+	# Tethered leader-line circular icon medallion + compact bar with non-overlapping text below
+	var bar_w: float = 82.0
+	var bar_h: float = 6.0
 	var x0: float = sp.x - bar_w * 0.5
-	var y0: float = sp.y - 8.0
+	var y0: float = sp.y - 6.0
+	var med_c: Vector2 = Vector2(x0 + bar_w + 18.0, y0 - 22.0)
+	var pulse_r: float = 0.6 + 0.4 * sin(_pulse_time * 8.5)
+	var border_col: Color = Color(1.0, 0.26, 0.20, 0.98) if is_bombed else (Color(1.0, 0.34, 0.20, pulse_r).lerp(GothicStyle.GOLD_BRIGHT, 0.35 * pulse_r) if in_range else GothicStyle.GOLD_BRIGHT)
+	var fill_col: Color = Color(0.96, 0.28, 0.18, 0.98) if is_bombed else Color(0.98, 0.58, 0.16, 0.96)
+	draw_line(Vector2(x0 + bar_w + 1.0, y0 + 2.0), med_c + Vector2(-7.0, 7.0), Color(1.0, 0.55, 0.35, 0.85) if in_range else Color(0.92, 0.96, 1.0, 0.72), 1.5 if in_range else 1.3)
+	draw_circle(med_c, 10.5 if in_range else 10.0, Color(0.18, 0.04, 0.03, 0.96) if in_range else Color(0.04, 0.08, 0.10, 0.94))
+	draw_arc(med_c, 10.5 if in_range else 10.0, 0.0, TAU, 20, border_col, 2.0 if in_range else 1.6)
+	draw_string(_header_font, med_c + Vector2(-3.8, 3.8), "!" if is_bombed else ("+" if in_range else "X"), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, border_col)
 
-	var border_col: Color = Color(1.0, 0.24, 0.20, 0.98) if is_bombed else Color(1.0, 0.62, 0.18, 0.96)
-	var fill_col: Color = Color(0.96, 0.28, 0.18, 0.98) if is_bombed else Color(0.98, 0.56, 0.14, 0.96)
-	var txt_col: Color = Color(1.0, 0.88, 0.62, 1.0)
-
-	var title_rect: Rect2 = Rect2(sp.x - frame_w * 0.5, y0 - 15.0, frame_w, 14.0)
-	draw_rect(title_rect, Color(0.08, 0.05, 0.02, 0.90), true)
-	draw_rect(title_rect, border_col, false, 1.0)
-	draw_string(_font, Vector2(sp.x - ts.x * 0.5 + 1.0, y0 - 4.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0, 0, 0, 0.85))
-	draw_string(_font, Vector2(sp.x - ts.x * 0.5, y0 - 4.5), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, txt_col)
-
-	var bar_rect: Rect2 = Rect2(x0 - 2.0, y0 - 1.0, bar_w + 4.0, bar_h + 3.0)
-	draw_rect(bar_rect, Color(0.06, 0.04, 0.02, 0.92), true)
-	draw_rect(bar_rect, border_col, false, 1.2)
+	draw_rect(Rect2(x0 - 1.5, y0 - 1.5, bar_w + 3.0, bar_h + 3.0), Color(0.05, 0.04, 0.02, 0.92), true)
+	draw_rect(Rect2(x0 - 1.5, y0 - 1.5, bar_w + 3.0, bar_h + 3.0), border_col, false, 1.8 if in_range else 1.1)
 	var ratio: float = clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
-	draw_rect(Rect2(x0, y0 + 0.5, bar_w, bar_h), Color(0.18, 0.10, 0.04, 0.95), true)
-	draw_rect(Rect2(x0, y0 + 0.5, bar_w * ratio, bar_h), fill_col, true)
+	draw_rect(Rect2(x0, y0, bar_w, bar_h), Color(0.16, 0.10, 0.04, 0.95), true)
+	draw_rect(Rect2(x0, y0, bar_w * ratio, bar_h), fill_col, true)
+	var disp_title: String = (title + " [TARGET]") if (in_range and not is_bombed) else title
+	var ts: Vector2 = _font.get_string_size(disp_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8)
+	draw_rect(Rect2(sp.x - ts.x * 0.5 - 4.0, y0 + bar_h + 2.5, ts.x + 8.0, 11.0), Color(0.14, 0.04, 0.02, 0.88) if in_range else Color(0.04, 0.04, 0.03, 0.78), true)
+	draw_string(_font, Vector2(sp.x - ts.x * 0.5, y0 + bar_h + 11.0), disp_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0, 0.84, 0.36) if in_range else Color(1.0, 0.92, 0.72))
 
 
 func _draw_melta_badge(sp: Vector2, turns_left: int) -> void:
@@ -546,7 +586,6 @@ func _draw_melta_badge(sp: Vector2, turns_left: int) -> void:
 	var rect: Rect2 = Rect2(sp.x - ts.x * 0.5 - pad_x, sp.y - 9.0, ts.x + pad_x * 2.0, 17.0)
 	draw_rect(rect, Color(0.58, 0.05, 0.06, 0.88 + 0.10 * pulse), true)
 	draw_rect(rect, Color(1.0, 0.34, 0.24, pulse), false, 1.8)
-	draw_string(_font, Vector2(sp.x - ts.x * 0.5 + 1.0, sp.y + 4.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0, 0, 0, 0.90))
 	draw_string(_font, Vector2(sp.x - ts.x * 0.5, sp.y + 3.2), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1.0, 0.96, 0.82, 1.0))
 
 

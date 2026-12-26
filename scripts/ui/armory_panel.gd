@@ -12,13 +12,24 @@ const SLOT_LABELS: Dictionary = {
 
 var _selected_hero_id: String = "azrael_varro"
 var _selected_slot: String = "weapon"
+var _hovered_relic: Dictionary = {}
 
 var _rp_label: Label
 var _hero_list_vbox: VBoxContainer
 var _center_vbox: VBoxContainer
+var _stat_grid_ref: GridContainer = null
 var _relic_list_vbox: VBoxContainer
 var _tab_buttons: Dictionary = {}
 var _feedback_label: Label
+
+# Live 3D Turntable state
+var _vp_container: SubViewportContainer = null
+var _sub_vp: SubViewport = null
+var _turntable_pivot: Node3D = null
+var _turntable_model_hero_id: String = ""
+var _turntable_dragging: bool = false
+var _turntable_last_x: float = 0.0
+var _turntable_yaw: float = 0.25
 
 
 func _init() -> void:
@@ -31,6 +42,14 @@ func _ready() -> void:
 	_connect_signals()
 
 
+func _process(dt: float) -> void:
+	if not visible or _turntable_pivot == null:
+		return
+	if not _turntable_dragging:
+		_turntable_yaw += dt * 0.48
+	_turntable_pivot.rotation.y = _turntable_yaw
+
+
 func _connect_signals() -> void:
 	var cm: Node = _get_cm()
 	if cm != null and cm.has_signal("campaign_changed"):
@@ -41,12 +60,14 @@ func _connect_signals() -> void:
 func open(initial_hero_id: String = "") -> void:
 	if not initial_hero_id.is_empty():
 		_selected_hero_id = initial_hero_id
-	_refresh_all()
+	_hovered_relic = {}
 	visible = true
+	_refresh_all()
 
 
 func close() -> void:
 	GothicStyle.play_click_safe(self)
+	_hovered_relic = {}
 	visible = false
 	closed.emit()
 
@@ -66,19 +87,24 @@ func _get_cm() -> Node:
 func _build_ui() -> void:
 	var backdrop: ColorRect = ColorRect.new()
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.01, 0.02, 0.03, 0.80)
+	backdrop.color = Color(0.01, 0.025, 0.035, 0.84)
 	add_child(backdrop)
 
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 42)
-	margin.add_theme_constant_override("margin_right", 42)
-	margin.add_theme_constant_override("margin_top", 30)
-	margin.add_theme_constant_override("margin_bottom", 30)
+	margin.add_theme_constant_override("margin_left", 36)
+	margin.add_theme_constant_override("margin_right", 36)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
 	add_child(margin)
 
 	var frame: PanelContainer = PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.95, GothicStyle.GOLD, 2, 6))
+	var fsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.96, 12, 2)
+	fsb.content_margin_left = 18
+	fsb.content_margin_right = 18
+	fsb.content_margin_top = 14
+	fsb.content_margin_bottom = 14
+	frame.add_theme_stylebox_override("panel", fsb)
 	margin.add_child(frame)
 
 	var root: VBoxContainer = VBoxContainer.new()
@@ -87,7 +113,7 @@ func _build_ui() -> void:
 
 	# Header
 	var header: HBoxContainer = HBoxContainer.new()
-	header.add_theme_constant_override("separation", 14)
+	header.add_theme_constant_override("separation", 12)
 	root.add_child(header)
 
 	var title_box: VBoxContainer = VBoxContainer.new()
@@ -95,28 +121,29 @@ func _build_ui() -> void:
 	header.add_child(title_box)
 	title_box.add_child(GothicStyle.make_section_title("RELIC ARMORY OF THE ROCK", 22, GothicStyle.GOLD_BRIGHT))
 	var sub: Label = Label.new()
-	sub.text = "EQUIP ARTIFICER WARGEAR • UNIQUE CHAPTER RELICS FORGE HEROES INTO LEGENDS"
-	sub.add_theme_font_size_override("font_size", 11)
-	sub.add_theme_color_override("font_color", GothicStyle.MUTED)
+	sub.text = "EQUIP ARTIFICER WARGEAR  •  DRAG 3D MINIATURE TO INSPECT 360°"
+	sub.add_theme_font_size_override("font_size", 10)
+	sub.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 	title_box.add_child(sub)
 
 	var rp_panel: PanelContainer = PanelContainer.new()
-	rp_panel.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.92, GothicStyle.GOLD, 1, 4, Color(0.11, 0.10, 0.05)))
+	rp_panel.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.10, 0.08, 0.03), GothicStyle.GOLD, 0.94, 6, 1))
 	header.add_child(rp_panel)
 	_rp_label = Label.new()
 	_rp_label.text = "120 RP"
-	_rp_label.add_theme_font_size_override("font_size", 16)
+	_rp_label.add_theme_font_override("font", GothicStyle.get_header_font())
+	_rp_label.add_theme_font_size_override("font_size", 15)
 	_rp_label.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
 	rp_panel.add_child(_rp_label)
 
 	var close_btn: Button = Button.new()
 	close_btn.text = "CLOSE"
 	close_btn.custom_minimum_size = Vector2(96, 36)
-	GothicStyle.apply_button_theme(close_btn, false, true, 12)
+	GothicStyle.apply_chamfer_button_theme(close_btn, false, true, 11)
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
-	root.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
+	root.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
 
 	# 3-Column body
 	var columns: HBoxContainer = HBoxContainer.new()
@@ -126,14 +153,14 @@ func _build_ui() -> void:
 
 	# LEFT COLUMN: Hero Roster
 	var left_panel: PanelContainer = PanelContainer.new()
-	left_panel.custom_minimum_size = Vector2(280, 0)
-	left_panel.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.75, GothicStyle.GOLD_DARK, 1, 4, Color(0.04, 0.05, 0.06)))
+	left_panel.custom_minimum_size = Vector2(276, 0)
+	left_panel.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.025, 0.055, 0.075), GothicStyle.ICE_CYAN, 0.86, 8, 1))
 	columns.add_child(left_panel)
 
 	var left_vbox: VBoxContainer = VBoxContainer.new()
 	left_vbox.add_theme_constant_override("separation", 8)
 	left_panel.add_child(left_vbox)
-	left_vbox.add_child(GothicStyle.make_section_title("INNER CIRCLE & SQUAD ROSTER", 11, GothicStyle.GOLD))
+	left_vbox.add_child(GothicStyle.make_section_title("SQUAD ROSTER", 11, GothicStyle.ICE_CYAN_BRIGHT))
 
 	var left_scroll: ScrollContainer = ScrollContainer.new()
 	left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -145,32 +172,40 @@ func _build_ui() -> void:
 	_hero_list_vbox.add_theme_constant_override("separation", 6)
 	left_scroll.add_child(_hero_list_vbox)
 
-	# CENTER COLUMN: Selected Hero Dossier
+	# CENTER COLUMN: Live 3D Turntable + Hero Dossier
 	var center_panel: PanelContainer = PanelContainer.new()
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center_panel.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.72, GothicStyle.GOLD_DARK, 1, 4, Color(0.04, 0.06, 0.05)))
+	center_panel.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.025, 0.055, 0.072), GothicStyle.ICE_CYAN, 0.84, 8, 1))
 	columns.add_child(center_panel)
+
+	var center_main: VBoxContainer = VBoxContainer.new()
+	center_main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_main.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center_main.add_theme_constant_override("separation", 8)
+	center_panel.add_child(center_main)
+
+	_build_3d_turntable(center_main)
 
 	var center_scroll: ScrollContainer = ScrollContainer.new()
 	center_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	center_panel.add_child(center_scroll)
+	center_main.add_child(center_scroll)
 
 	_center_vbox = VBoxContainer.new()
 	_center_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_center_vbox.add_theme_constant_override("separation", 10)
+	_center_vbox.add_theme_constant_override("separation", 8)
 	center_scroll.add_child(_center_vbox)
 
 	# RIGHT COLUMN: Relic Vault
 	var right_panel: PanelContainer = PanelContainer.new()
-	right_panel.custom_minimum_size = Vector2(360, 0)
-	right_panel.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.75, GothicStyle.GOLD_DARK, 1, 4, Color(0.04, 0.05, 0.06)))
+	right_panel.custom_minimum_size = Vector2(362, 0)
+	right_panel.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.025, 0.055, 0.075), GothicStyle.ICE_CYAN, 0.86, 8, 1))
 	columns.add_child(right_panel)
 
 	var right_vbox: VBoxContainer = VBoxContainer.new()
 	right_vbox.add_theme_constant_override("separation", 8)
 	right_panel.add_child(right_vbox)
-	right_vbox.add_child(GothicStyle.make_section_title("RELIC VAULT", 12, GothicStyle.GOLD))
+	right_vbox.add_child(GothicStyle.make_section_title("RELIC VAULT  (HOVER TO PREVIEW)", 11, GothicStyle.ICE_CYAN_BRIGHT))
 
 	var tab_row: HBoxContainer = HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 6)
@@ -180,7 +215,6 @@ func _build_ui() -> void:
 		tb.text = str(SLOT_LABELS[slot])
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.custom_minimum_size = Vector2(0, 32)
-		GothicStyle.apply_button_theme(tb, slot == _selected_slot, false, 11)
 		tb.pressed.connect(_on_slot_tab_pressed.bind(slot))
 		tab_row.add_child(tb)
 		_tab_buttons[slot] = tb
@@ -198,15 +232,150 @@ func _build_ui() -> void:
 	_feedback_label = Label.new()
 	_feedback_label.text = ""
 	_feedback_label.add_theme_font_size_override("font_size", 11)
-	_feedback_label.add_theme_color_override("font_color", GothicStyle.EMERALD_BRIGHT.lightened(0.3))
+	_feedback_label.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 	_feedback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	right_vbox.add_child(_feedback_label)
+
+
+func _build_3d_turntable(parent: VBoxContainer) -> void:
+	var bay: PanelContainer = PanelContainer.new()
+	bay.custom_minimum_size = Vector2(0, 276)
+	var bsb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(Color(0.015, 0.032, 0.048), GothicStyle.ICE_CYAN_BRIGHT, 0.96, 10, 2)
+	bsb.content_margin_left = 3
+	bsb.content_margin_right = 3
+	bsb.content_margin_top = 3
+	bsb.content_margin_bottom = 3
+	bay.add_theme_stylebox_override("panel", bsb)
+	parent.add_child(bay)
+
+	_vp_container = SubViewportContainer.new()
+	_vp_container.stretch = true
+	_vp_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_vp_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_vp_container.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	_vp_container.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			var mb: InputEventMouseButton = ev as InputEventMouseButton
+			_turntable_dragging = mb.pressed
+			_turntable_last_x = mb.position.x
+		elif ev is InputEventMouseMotion and _turntable_dragging:
+			var mm: InputEventMouseMotion = ev as InputEventMouseMotion
+			var dx: float = mm.position.x - _turntable_last_x
+			_turntable_last_x = mm.position.x
+			_turntable_yaw += dx * 0.014
+	)
+	bay.add_child(_vp_container)
+
+	_sub_vp = SubViewport.new()
+	_sub_vp.own_world_3d = true
+	_sub_vp.world_3d = World3D.new()
+	_sub_vp.transparent_bg = false
+	_sub_vp.msaa_3d = Viewport.MSAA_2X
+	_sub_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp_container.add_child(_sub_vp)
+
+	var env: Environment = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.032, 0.062, 0.088, 1.0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.36, 0.46, 0.56)
+	env.ambient_light_energy = 0.90
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_intensity = 0.44
+	env.glow_hdr_threshold = 1.18
+	var we: WorldEnvironment = WorldEnvironment.new()
+	we.environment = env
+	_sub_vp.add_child(we)
+
+	var cam: Camera3D = Camera3D.new()
+	cam.fov = 34.0
+	_sub_vp.add_child(cam)
+	cam.look_at_from_position(Vector3(0.0, 1.62, 5.15), Vector3(0.0, 1.06, 0.0), Vector3.UP)
+
+	var key_l: DirectionalLight3D = DirectionalLight3D.new()
+	key_l.light_color = Color(1.0, 0.90, 0.74)
+	key_l.light_energy = 1.85
+	key_l.rotation_degrees = Vector3(-32.0, 36.0, 0.0)
+	_sub_vp.add_child(key_l)
+
+	var rim_l: OmniLight3D = OmniLight3D.new()
+	rim_l.light_color = GothicStyle.ICE_CYAN_BRIGHT
+	rim_l.light_energy = 2.6
+	rim_l.omni_range = 7.0
+	rim_l.position = Vector3(-2.1, 2.2, -1.8)
+	_sub_vp.add_child(rim_l)
+
+	# Dark gothic circular pedestal stage
+	var stage: MeshInstance3D = MeshInstance3D.new()
+	var scyl: CylinderMesh = CylinderMesh.new()
+	scyl.top_radius = 1.18
+	scyl.bottom_radius = 1.32
+	scyl.height = 0.24
+	scyl.radial_segments = 36
+	stage.mesh = scyl
+	stage.position = Vector3(0.0, -0.12, 0.0)
+	var smat: StandardMaterial3D = StandardMaterial3D.new()
+	smat.albedo_color = Color(0.07, 0.09, 0.11)
+	smat.metallic = 0.45
+	smat.roughness = 0.48
+	stage.material_override = smat
+	_sub_vp.add_child(stage)
+
+	var ring: MeshInstance3D = MeshInstance3D.new()
+	var rtor: TorusMesh = TorusMesh.new()
+	rtor.inner_radius = 1.16
+	rtor.outer_radius = 1.22
+	rtor.rings = 40
+	ring.mesh = rtor
+	ring.position = Vector3(0.0, 0.01, 0.0)
+	var rmat: StandardMaterial3D = StandardMaterial3D.new()
+	rmat.albedo_color = GothicStyle.ICE_CYAN_BRIGHT
+	rmat.emission_enabled = true
+	rmat.emission = GothicStyle.ICE_CYAN_BRIGHT
+	rmat.emission_energy_multiplier = 1.65
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = rmat
+	_sub_vp.add_child(ring)
+
+	_turntable_pivot = Node3D.new()
+	_turntable_pivot.name = "TurntablePivot"
+	_sub_vp.add_child(_turntable_pivot)
+
+
+func _refresh_turntable_model(base_hero: Dictionary) -> void:
+	if _turntable_pivot == null:
+		return
+	var hid: String = str(base_hero.get("id", ""))
+	if hid == _turntable_model_hero_id and _turntable_pivot.get_child_count() > 0:
+		return
+	_turntable_model_hero_id = hid
+	for c: Node in _turntable_pivot.get_children():
+		c.queue_free()
+
+	var rig: Dictionary = UnitMeshBuilder.build_unit(base_hero, true)
+	var root_node: Node3D = rig.get("root") as Node3D
+	if root_node != null:
+		_turntable_pivot.add_child(root_node)
+		var sel_ring: MeshInstance3D = rig.get("select_ring") as MeshInstance3D
+		if sel_ring != null:
+			sel_ring.visible = false
+		var ap: AnimationPlayer = rig.get("anim_player") as AnimationPlayer
+		var amap: Dictionary = rig.get("anim_map", {}) as Dictionary
+		if ap != null and amap.has("idle"):
+			var clip: String = str(amap["idle"])
+			var anim: Animation = ap.get_animation(clip)
+			if anim != null:
+				anim.loop_mode = Animation.LOOP_LINEAR
+			ap.play(clip)
 
 
 func _on_slot_tab_pressed(slot: String) -> void:
 	GothicStyle.play_click_safe(self)
 	_selected_slot = slot
+	_hovered_relic = {}
 	_refresh_relic_vault()
+	_refresh_stat_grid_only()
 
 
 func _refresh_all() -> void:
@@ -250,14 +419,15 @@ func _refresh_hero_list() -> void:
 		var is_sel: bool = (hid == _selected_hero_id)
 
 		var card: PanelContainer = PanelContainer.new()
-		var border_col: Color = GothicStyle.GOLD_BRIGHT if is_sel else GothicStyle.GOLD_DARK
-		var bg_col: Color = Color(0.09, 0.22, 0.14) if is_sel else Color(0.06, 0.08, 0.09)
-		card.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.92, border_col, 2 if is_sel else 1, 4, bg_col))
+		var border_col: Color = GothicStyle.ICE_CYAN_BRIGHT if is_sel else Color(0.22, 0.44, 0.56)
+		var bg_col: Color = Color(0.05, 0.20, 0.28) if is_sel else Color(0.035, 0.068, 0.09)
+		card.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(bg_col, border_col, 0.92, 6, 2 if is_sel else 1))
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		card.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 				GothicStyle.play_click_safe(self)
 				_selected_hero_id = hid
+				_hovered_relic = {}
 				_feedback_label.text = ""
 				_refresh_all()
 		)
@@ -269,7 +439,7 @@ func _refresh_hero_list() -> void:
 		card.add_child(row)
 
 		var tex_rect: TextureRect = TextureRect.new()
-		tex_rect.custom_minimum_size = Vector2(54, 54)
+		tex_rect.custom_minimum_size = Vector2(50, 50)
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		tex_rect.texture = GothicStyle.load_texture_safe(str(base_h.get("portrait", "")))
@@ -283,9 +453,11 @@ func _refresh_hero_list() -> void:
 		row.add_child(info)
 
 		var name_lbl: Label = Label.new()
-		name_lbl.text = str(base_h.get("name", ""))
-		name_lbl.add_theme_font_size_override("font_size", 13)
-		name_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if is_sel else GothicStyle.IVORY)
+		name_lbl.text = str(base_h.get("name", "")).to_upper()
+		name_lbl.clip_text = true
+		name_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+		name_lbl.add_theme_font_size_override("font_size", 11)
+		name_lbl.add_theme_color_override("font_color", Color(0.95, 0.99, 1.0) if is_sel else GothicStyle.IVORY)
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		info.add_child(name_lbl)
 
@@ -296,28 +468,26 @@ func _refresh_hero_list() -> void:
 		badge_row.add_theme_constant_override("separation", 6)
 		badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		info.add_child(badge_row)
-		var wing_badge: PanelContainer = GothicStyle.make_badge_label(GothicStyle.get_wing_label(wing), GothicStyle.get_wing_color(wing), 9)
+		var wing_badge: PanelContainer = GothicStyle.make_badge_label(GothicStyle.get_wing_label(wing), GothicStyle.get_wing_color(wing), 8)
 		wing_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge_row.add_child(wing_badge)
 		var rk_lbl: Label = Label.new()
 		rk_lbl.text = "RK %d" % rank
-		rk_lbl.add_theme_font_size_override("font_size", 10)
-		rk_lbl.add_theme_color_override("font_color", GothicStyle.GOLD)
+		rk_lbl.add_theme_font_size_override("font_size", 9)
+		rk_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
 		rk_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge_row.add_child(rk_lbl)
 
 		var bar: ProgressBar = ProgressBar.new()
-		bar.custom_minimum_size = Vector2(0, 6)
+		bar.custom_minimum_size = Vector2(0, 5)
 		bar.show_percentage = false
 		bar.max_value = float(_get_next_rank_xp(rank))
 		bar.value = float(mini(xp, _get_next_rank_xp(rank)))
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var bg_sb: StyleBoxFlat = StyleBoxFlat.new()
-		bg_sb.bg_color = Color(0.08, 0.10, 0.12)
-		bg_sb.set_corner_radius_all(2)
+		bg_sb.bg_color = Color(0.05, 0.10, 0.13)
 		var fg_sb: StyleBoxFlat = StyleBoxFlat.new()
-		fg_sb.bg_color = GothicStyle.GOLD
-		fg_sb.set_corner_radius_all(2)
+		fg_sb.bg_color = GothicStyle.GOLD_BRIGHT
 		bar.add_theme_stylebox_override("background", bg_sb)
 		bar.add_theme_stylebox_override("fill", fg_sb)
 		info.add_child(bar)
@@ -334,52 +504,28 @@ func _refresh_hero_detail() -> void:
 		return
 	var eff: Dictionary = cm.call("get_hero_effective_stats", _selected_hero_id) if cm != null else base
 
-	# Top hero card
-	var top_row: HBoxContainer = HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 16)
-	_center_vbox.add_child(top_row)
-
-	var p_frame: PanelContainer = PanelContainer.new()
-	p_frame.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.95, GothicStyle.GOLD, 2, 4, Color(0.04, 0.05, 0.06)))
-	top_row.add_child(p_frame)
-	var portrait: TextureRect = TextureRect.new()
-	portrait.custom_minimum_size = Vector2(150, 175)
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	portrait.texture = GothicStyle.load_texture_safe(str(base.get("portrait", "")))
-	p_frame.add_child(portrait)
-
-	var meta: VBoxContainer = VBoxContainer.new()
-	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	meta.add_theme_constant_override("separation", 6)
-	top_row.add_child(meta)
+	_refresh_turntable_model(base)
 
 	var wing: String = str(base.get("wing", "greenwing"))
-	var h_title: Label = GothicStyle.make_section_title(str(base.get("name", "")).to_upper(), 22, GothicStyle.GOLD_BRIGHT)
-	meta.add_child(h_title)
+	var hdr: HBoxContainer = HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 10)
+	_center_vbox.add_child(hdr)
+	var h_title: Label = GothicStyle.make_section_title(str(base.get("name", "")).to_upper(), 18, GothicStyle.GOLD_BRIGHT)
+	h_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(h_title)
+	hdr.add_child(GothicStyle.make_badge_label(GothicStyle.get_wing_label(wing), GothicStyle.get_wing_color(wing), 9))
+	hdr.add_child(GothicStyle.make_badge_label("RK %d" % int(eff.get("rank", 1)), GothicStyle.ICE_CYAN_BRIGHT, 9))
+
 	var role_lbl: Label = Label.new()
 	role_lbl.text = str(base.get("title", ""))
-	role_lbl.add_theme_font_size_override("font_size", 13)
-	role_lbl.add_theme_color_override("font_color", GothicStyle.IVORY)
-	meta.add_child(role_lbl)
+	role_lbl.add_theme_font_size_override("font_size", 11)
+	role_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
+	_center_vbox.add_child(role_lbl)
 
-	var badge_row: HBoxContainer = HBoxContainer.new()
-	badge_row.add_theme_constant_override("separation", 8)
-	meta.add_child(badge_row)
-	badge_row.add_child(GothicStyle.make_badge_label(GothicStyle.get_wing_label(wing), GothicStyle.get_wing_color(wing), 10))
-	badge_row.add_child(GothicStyle.make_badge_label("RANK %d • %d XP" % [int(eff.get("rank", 1)), int(eff.get("xp", 0))], GothicStyle.GOLD, 10))
-
-	var lore_lbl: Label = Label.new()
-	lore_lbl.text = str(base.get("lore", ""))
-	lore_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lore_lbl.add_theme_font_size_override("font_size", 12)
-	lore_lbl.add_theme_color_override("font_color", GothicStyle.MUTED)
-	meta.add_child(lore_lbl)
-
-	# Equipped relics summary
+	# Equipped relics strip
 	var eq_row: HBoxContainer = HBoxContainer.new()
 	eq_row.add_theme_constant_override("separation", 6)
-	meta.add_child(eq_row)
+	_center_vbox.add_child(eq_row)
 	var eq_map: Dictionary = {
 		"weapon": str(eff.get("weapon", "")),
 		"armor": str(eff.get("armor_relic", "")),
@@ -393,131 +539,130 @@ func _refresh_hero_detail() -> void:
 			r_name = str(r_info.get("name", rid))
 		var sp: PanelContainer = PanelContainer.new()
 		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sp.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.85, GothicStyle.GOLD if not rid.is_empty() else GothicStyle.GOLD_DARK, 1, 3, Color(0.06, 0.08, 0.07)))
+		sp.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.04, 0.09, 0.12), GothicStyle.GOLD if not rid.is_empty() else Color(0.24, 0.36, 0.44), 0.90, 5, 1))
 		eq_row.add_child(sp)
 		var sv: VBoxContainer = VBoxContainer.new()
-		sv.add_theme_constant_override("separation", 1)
+		sv.add_theme_constant_override("separation", 0)
 		sp.add_child(sv)
 		var sk: Label = Label.new()
 		sk.text = slot.to_upper()
-		sk.add_theme_font_size_override("font_size", 9)
-		sk.add_theme_color_override("font_color", GothicStyle.GOLD_DARK.lightened(0.35))
+		sk.add_theme_font_size_override("font_size", 8)
+		sk.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 		sv.add_child(sk)
 		var sn: Label = Label.new()
 		sn.text = r_name
 		sn.clip_text = true
-		sn.add_theme_font_size_override("font_size", 11)
+		sn.add_theme_font_size_override("font_size", 10)
 		sn.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if not rid.is_empty() else GothicStyle.MUTED)
 		sv.add_child(sn)
 
-	_center_vbox.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
-
-	# Effective stats grid with green bonuses
-	_center_vbox.add_child(GothicStyle.make_section_title("EFFECTIVE COMBAT TELEMETRY", 12, GothicStyle.GOLD))
-	var stat_grid: GridContainer = GridContainer.new()
-	stat_grid.columns = 3
-	stat_grid.add_theme_constant_override("h_separation", 10)
-	stat_grid.add_theme_constant_override("v_separation", 8)
-	_center_vbox.add_child(stat_grid)
-
-	_add_stat_tile(stat_grid, "MAX HP", int(eff.get("max_hp", 0)), int(eff.get("max_hp", 0)) - int(base.get("max_hp", 0)), "")
-	_add_stat_tile(stat_grid, "ARMOR", int(eff.get("armor", 0)), int(eff.get("armor", 0)) - int(base.get("armor", 0)), "")
-	_add_stat_tile(stat_grid, "DAMAGE", int(eff.get("base_damage", 0)), int(eff.get("base_damage", 0)) - int(base.get("base_damage", 0)), "")
-	_add_stat_tile(stat_grid, "CRIT", int(eff.get("crit_chance", 0)), int(eff.get("crit_chance", 0)) - int(base.get("crit_chance", 0)), "%")
-	_add_stat_tile(stat_grid, "MOVE", int(eff.get("move_range", 0)), int(eff.get("move_range", 0)) - int(base.get("move_range", 0)), "")
-	_add_stat_tile(stat_grid, "RANGE", int(eff.get("weapon_range", 0)), int(eff.get("weapon_range", 0)) - int(base.get("weapon_range", 0)), "")
+	# Effective stats grid with LIVE hover delta preview
+	_stat_grid_ref = GridContainer.new()
+	_stat_grid_ref.columns = 3
+	_stat_grid_ref.add_theme_constant_override("h_separation", 8)
+	_stat_grid_ref.add_theme_constant_override("v_separation", 6)
+	_center_vbox.add_child(_stat_grid_ref)
+	_refresh_stat_grid_only()
 
 	# Passive ability
 	var pas_panel: PanelContainer = PanelContainer.new()
-	pas_panel.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.84, GothicStyle.EMERALD_BRIGHT, 1, 4, Color(0.05, 0.12, 0.08)))
+	pas_panel.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.04, 0.12, 0.09), GothicStyle.EMERALD_BRIGHT, 0.88, 6, 1))
 	_center_vbox.add_child(pas_panel)
 	var pas_v: VBoxContainer = VBoxContainer.new()
 	pas_v.add_theme_constant_override("separation", 2)
 	pas_panel.add_child(pas_v)
-	pas_v.add_child(GothicStyle.make_section_title("PASSIVE • %s" % str(base.get("passive_name", "")).to_upper(), 11, Color(0.46, 0.96, 0.64)))
+	pas_v.add_child(GothicStyle.make_section_title("PASSIVE • %s" % str(base.get("passive_name", "")).to_upper(), 10, Color(0.46, 0.96, 0.64)))
 	var pas_desc: Label = Label.new()
 	pas_desc.text = str(base.get("passive_desc", ""))
 	pas_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	pas_desc.add_theme_font_size_override("font_size", 12)
+	pas_desc.add_theme_font_size_override("font_size", 11)
 	pas_desc.add_theme_color_override("font_color", GothicStyle.IVORY)
 	pas_v.add_child(pas_desc)
 
-	# Signature Skills
-	_center_vbox.add_child(GothicStyle.make_section_title("SIGNATURE ABILITIES", 12, GothicStyle.GOLD))
-	var skills_arr: Array = base.get("skills", [])
-	for sk_var: Variant in skills_arr:
-		if not (sk_var is Dictionary):
-			continue
-		var sk: Dictionary = sk_var as Dictionary
-		var sc: Color = sk.get("color", GothicStyle.GOLD)
-		var sp2: PanelContainer = PanelContainer.new()
-		sp2.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.82, Color(sc.r, sc.g, sc.b, 0.72), 1, 4, Color(0.06, 0.07, 0.09)))
-		_center_vbox.add_child(sp2)
-		var sv2: VBoxContainer = VBoxContainer.new()
-		sv2.add_theme_constant_override("separation", 3)
-		sp2.add_child(sv2)
-		var sh: HBoxContainer = HBoxContainer.new()
-		sh.add_theme_constant_override("separation", 8)
-		sv2.add_child(sh)
-		var sk_title: Label = Label.new()
-		sk_title.text = "[%s] %s" % [str(sk.get("hotkey", "")), str(sk.get("name", ""))]
-		sk_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sk_title.add_theme_font_size_override("font_size", 13)
-		sk_title.add_theme_color_override("font_color", sc.lightened(0.28))
-		sh.add_child(sk_title)
-		var meta_txt: String = "%d AP" % int(sk.get("ap_cost", 1))
-		if int(sk.get("cp_cost", 0)) > 0:
-			meta_txt += " • %d CP" % int(sk.get("cp_cost", 0))
-		meta_txt += " • CD %dt" % int(sk.get("cooldown", 1))
-		if int(sk.get("range", 0)) > 0:
-			meta_txt += " • RNG %d" % int(sk.get("range", 0))
-		var sm: Label = Label.new()
-		sm.text = meta_txt
-		sm.add_theme_font_size_override("font_size", 11)
-		sm.add_theme_color_override("font_color", GothicStyle.GOLD)
-		sh.add_child(sm)
-		var sd: Label = Label.new()
-		sd.text = str(sk.get("description", ""))
-		sd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sd.add_theme_font_size_override("font_size", 11)
-		sd.add_theme_color_override("font_color", GothicStyle.MUTED.lightened(0.18))
-		sv2.add_child(sd)
+
+func _refresh_stat_grid_only() -> void:
+	if _stat_grid_ref == null or not is_instance_valid(_stat_grid_ref):
+		return
+	_clear_children(_stat_grid_ref)
+	var gd: Node = _get_gd()
+	var cm: Node = _get_cm()
+	if gd == null:
+		return
+	var base: Dictionary = gd.call("get_hero", _selected_hero_id)
+	if base.is_empty():
+		return
+	var eff: Dictionary = cm.call("get_hero_effective_stats", _selected_hero_id) if cm != null else base
+
+	# Calculate live hover delta if hovering a relic in the vault
+	var cur_slot_key: String = "armor_relic" if _selected_slot == "armor" else _selected_slot
+	var cur_rid: String = str(eff.get(cur_slot_key, ""))
+	var cur_relic: Dictionary = gd.call("get_relic", cur_rid) if not cur_rid.is_empty() else {}
+	var hov_active: bool = (not _hovered_relic.is_empty()) and (str(_hovered_relic.get("id", "")) != cur_rid)
+
+	var defs: Array[Array] = [
+		["MAX HP", "max_hp", "hp_bonus", ""],
+		["ARMOR", "armor", "armor_bonus", ""],
+		["DAMAGE", "base_damage", "damage_bonus", ""],
+		["CRIT", "crit_chance", "crit_bonus", "%"],
+		["MOVE", "move_range", "move_bonus", ""],
+		["RANGE", "weapon_range", "range_bonus", ""]
+	]
+	for d: Array in defs:
+		var lbl_t: String = str(d[0])
+		var stat_k: String = str(d[1])
+		var bonus_k: String = str(d[2])
+		var suf: String = str(d[3])
+		var cur_v: int = int(eff.get(stat_k, 0))
+		var base_delta: int = cur_v - int(base.get(stat_k, 0))
+		var preview_delta: int = 0
+		if hov_active:
+			preview_delta = int(_hovered_relic.get(bonus_k, 0)) - int(cur_relic.get(bonus_k, 0))
+		_add_stat_tile(_stat_grid_ref, lbl_t, cur_v, base_delta, preview_delta, suf)
 
 
-func _add_stat_tile(grid: GridContainer, label_text: String, total_val: int, bonus_val: int, suffix: String) -> void:
+func _add_stat_tile(grid: GridContainer, label_text: String, total_val: int, bonus_val: int, hover_delta: int, suffix: String) -> void:
 	var p: PanelContainer = PanelContainer.new()
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.84, GothicStyle.GOLD_DARK, 1, 3, Color(0.06, 0.08, 0.09)))
+	var border: Color = Color(0.28, 0.96, 0.56) if hover_delta > 0 else (GothicStyle.CRIMSON if hover_delta < 0 else Color(0.22, 0.48, 0.60))
+	p.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.035, 0.08, 0.11), border, 0.90, 5, 1))
 	grid.add_child(p)
 	var v: VBoxContainer = VBoxContainer.new()
-	v.add_theme_constant_override("separation", 1)
+	v.add_theme_constant_override("separation", 0)
 	p.add_child(v)
 	var lbl: Label = Label.new()
 	lbl.text = label_text
-	lbl.add_theme_font_size_override("font_size", 10)
-	lbl.add_theme_color_override("font_color", GothicStyle.MUTED)
+	lbl.add_theme_font_size_override("font_size", 9)
+	lbl.add_theme_color_override("font_color", Color(0.68, 0.84, 0.90))
 	v.add_child(lbl)
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 5)
 	v.add_child(row)
 	var val_lbl: Label = Label.new()
 	val_lbl.text = "%d%s" % [total_val, suffix]
-	val_lbl.add_theme_font_size_override("font_size", 18)
+	val_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	val_lbl.add_theme_font_size_override("font_size", 16)
 	val_lbl.add_theme_color_override("font_color", GothicStyle.IVORY)
 	row.add_child(val_lbl)
-	if bonus_val > 0:
+	if hover_delta != 0:
+		var d_lbl: Label = Label.new()
+		d_lbl.text = "%s%d%s" % ["+" if hover_delta > 0 else "", hover_delta, suffix]
+		d_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		d_lbl.add_theme_font_size_override("font_size", 11)
+		d_lbl.add_theme_color_override("font_color", Color(0.32, 1.0, 0.56) if hover_delta > 0 else GothicStyle.CRIMSON.lightened(0.2))
+		row.add_child(d_lbl)
+	elif bonus_val > 0:
 		var b_lbl: Label = Label.new()
 		b_lbl.text = "(+%d%s)" % [bonus_val, suffix]
 		b_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		b_lbl.add_theme_font_size_override("font_size", 11)
-		b_lbl.add_theme_color_override("font_color", Color(0.36, 0.96, 0.56))
+		b_lbl.add_theme_font_size_override("font_size", 10)
+		b_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
 		row.add_child(b_lbl)
 
 
 func _refresh_relic_vault() -> void:
 	for slot: String in SLOT_ORDER:
 		if _tab_buttons.has(slot):
-			GothicStyle.apply_button_theme(_tab_buttons[slot] as Button, slot == _selected_slot, false, 11)
+			GothicStyle.apply_chamfer_button_theme(_tab_buttons[slot] as Button, slot == _selected_slot, false, 10)
 
 	_clear_children(_relic_list_vbox)
 	var gd: Node = _get_gd()
@@ -544,7 +689,6 @@ func _refresh_relic_vault() -> void:
 		var is_unlocked: bool = unlocked.has(rid)
 		var is_equipped_here: bool = (rid == equipped_id_here)
 
-		# Check if equipped by another hero
 		var holder_name: String = ""
 		for oh_var: Variant in hero_prog.keys():
 			var oh_id: String = str(oh_var)
@@ -556,9 +700,18 @@ func _refresh_relic_vault() -> void:
 				holder_name = str(h_info.get("name", oh_id))
 				break
 
-		var border_col: Color = GothicStyle.GOLD_BRIGHT if is_equipped_here else (GothicStyle.EMERALD_BRIGHT if is_unlocked else GothicStyle.GOLD_DARK)
+		var border_col: Color = GothicStyle.GOLD_BRIGHT if is_equipped_here else (GothicStyle.ICE_CYAN_BRIGHT if is_unlocked else Color(0.24, 0.44, 0.56))
 		var card: PanelContainer = PanelContainer.new()
-		card.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.90, border_col, 2 if is_equipped_here else 1, 4, Color(0.06, 0.08, 0.08)))
+		card.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.04, 0.085, 0.115), border_col, 0.92, 6, 2 if is_equipped_here else 1))
+		var r_copy: Dictionary = relic
+		card.mouse_entered.connect(func() -> void:
+			_hovered_relic = r_copy
+			_refresh_stat_grid_only()
+		)
+		card.mouse_exited.connect(func() -> void:
+			_hovered_relic = {}
+			_refresh_stat_grid_only()
+		)
 		_relic_list_vbox.add_child(card)
 
 		var cv: VBoxContainer = VBoxContainer.new()
@@ -571,14 +724,14 @@ func _refresh_relic_vault() -> void:
 		var r_name: Label = Label.new()
 		r_name.text = str(relic.get("name", ""))
 		r_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		r_name.add_theme_font_size_override("font_size", 13)
+		r_name.add_theme_font_size_override("font_size", 12)
 		r_name.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if is_equipped_here else GothicStyle.IVORY)
 		ch.add_child(r_name)
 
 		if is_equipped_here:
-			ch.add_child(GothicStyle.make_badge_label("EQUIPPED", GothicStyle.EMERALD_BRIGHT, 9))
+			ch.add_child(GothicStyle.make_badge_label("EQUIPPED", GothicStyle.GOLD_BRIGHT, 9))
 		elif is_unlocked:
-			ch.add_child(GothicStyle.make_badge_label("OWNED", GothicStyle.GOLD, 9))
+			ch.add_child(GothicStyle.make_badge_label("OWNED", GothicStyle.ICE_CYAN_BRIGHT, 9))
 		else:
 			ch.add_child(GothicStyle.make_badge_label("%d RP" % cost, GothicStyle.AMBER if rp >= cost else GothicStyle.CRIMSON, 9))
 
@@ -586,12 +739,12 @@ func _refresh_relic_vault() -> void:
 		desc.text = str(relic.get("desc", ""))
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc.add_theme_font_size_override("font_size", 11)
-		desc.add_theme_color_override("font_color", Color(0.46, 0.94, 0.62))
+		desc.add_theme_color_override("font_color", Color(0.46, 0.96, 0.64))
 		cv.add_child(desc)
 
 		if not holder_name.is_empty():
 			var hl: Label = Label.new()
-			hl.text = "Currently held by %s (equipping transfers)" % holder_name
+			hl.text = "Held by %s (equipping transfers)" % holder_name
 			hl.add_theme_font_size_override("font_size", 10)
 			hl.add_theme_color_override("font_color", GothicStyle.AMBER)
 			cv.add_child(hl)
@@ -599,17 +752,17 @@ func _refresh_relic_vault() -> void:
 		var action_btn: Button = Button.new()
 		action_btn.custom_minimum_size = Vector2(0, 30)
 		if is_equipped_here:
-			action_btn.text = "EQUIPPED ON THIS HERO"
+			action_btn.text = "EQUIPPED"
 			action_btn.disabled = true
-			GothicStyle.apply_button_theme(action_btn, true, false, 11)
+			GothicStyle.apply_chamfer_button_theme(action_btn, true, false, 10)
 		elif is_unlocked:
 			action_btn.text = "EQUIP RELIC"
-			GothicStyle.apply_button_theme(action_btn, true, false, 11)
+			GothicStyle.apply_chamfer_button_theme(action_btn, true, false, 10)
 			action_btn.pressed.connect(_on_equip_relic.bind(rid, str(relic.get("name", ""))))
 		else:
 			action_btn.text = "UNLOCK & EQUIP (%d RP)" % cost
 			action_btn.disabled = rp < cost
-			GothicStyle.apply_button_theme(action_btn, rp >= cost, false, 11)
+			GothicStyle.apply_chamfer_button_theme(action_btn, rp >= cost, false, 10)
 			action_btn.pressed.connect(_on_buy_relic.bind(rid, str(relic.get("name", ""))))
 		cv.add_child(action_btn)
 

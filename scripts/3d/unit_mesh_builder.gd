@@ -11,6 +11,7 @@ static var _ceramite_normal: Texture2D = null
 static var _ceramite_rough: Texture2D = null
 static var _contact_shadow_tex: Texture2D = null
 static var _mat_loaded: bool = false
+static var _glb_cache: Dictionary = {}
 
 
 static func _ensure_textures() -> void:
@@ -144,22 +145,27 @@ static func build_unit(data: Dictionary, is_hero: bool) -> Dictionary:
 
 	var model_root: Node3D = null
 
-	# Priority 1: Drop-in custom 3D .glb model auto-loader
+	# Priority 1: Drop-in custom 3D .glb model auto-loader (statically cached to prevent reload stalls)
 	var custom_path: String = "%s%s.glb" % [CUSTOM_MODEL_DIR, unit_id]
-	if ResourceLoader.exists(custom_path):
-		var packed: PackedScene = load(custom_path) as PackedScene
+	var packed: PackedScene = null
+	if _glb_cache.has(custom_path):
+		packed = _glb_cache[custom_path] as PackedScene
+	elif ResourceLoader.exists(custom_path):
+		packed = load(custom_path) as PackedScene
 		if packed != null:
-			var inst: Node = packed.instantiate()
-			if inst is Node3D:
-				model_root = inst as Node3D
-				_normalize_custom_model(model_root, target_h, hit_meshes)
-				body_pivot.add_child(model_root)
-				anim_player = _find_animation_player(model_root)
-				if anim_player != null:
-					anim_map = _build_anim_map(anim_player)
-				var aura_info: Dictionary = _get_unit_aura_info(unit_id, is_boss, accent_col)
-				aura_col = aura_info["aura_col"] as Color
-				aura_energy = float(aura_info["aura_energy"])
+			_glb_cache[custom_path] = packed
+	if packed != null:
+		var inst: Node = packed.instantiate()
+		if inst is Node3D:
+			model_root = inst as Node3D
+			_normalize_custom_model(model_root, target_h, hit_meshes)
+			body_pivot.add_child(model_root)
+			anim_player = _find_animation_player(model_root)
+			if anim_player != null:
+				anim_map = _build_anim_map(anim_player)
+			var aura_info: Dictionary = _get_unit_aura_info(unit_id, is_boss, accent_col)
+			aura_col = aura_info["aura_col"] as Color
+			aura_energy = float(aura_info["aura_energy"])
 
 	# Priority 2: Full-3D Sculpted & Articulated Warhammer Miniature
 	if model_root == null:
@@ -1065,27 +1071,75 @@ static func _build_tabletop_base(radius: float, is_hero: bool, is_boss: bool, ac
 		deck_ring.material_override = dr_mat
 		g.add_child(deck_ring)
 
+	# Thin crisp tabletop faction ground ring (always visible for instant unit clarity)
+	var base_halo: MeshInstance3D = MeshInstance3D.new()
+	var bh_torus: TorusMesh = TorusMesh.new()
+	bh_torus.inner_radius = radius * 1.01
+	bh_torus.outer_radius = radius * 1.06
+	bh_torus.rings = 32
+	bh_torus.ring_segments = 6
+	base_halo.mesh = bh_torus
+	base_halo.position = Vector3(0.0, 0.045, 0.0)
+	var bh_mat: StandardMaterial3D = StandardMaterial3D.new()
+	var bh_col: Color = Color(0.56, 0.94, 1.0, 0.70) if is_hero else (Color(1.0, 0.24, 0.18, 0.74) if is_boss else Color(0.55, 0.88, 0.16, 0.68))
+	bh_mat.albedo_color = bh_col
+	bh_mat.emission_enabled = true
+	bh_mat.emission = Color(bh_col.r, bh_col.g, bh_col.b)
+	bh_mat.emission_energy_multiplier = 1.25
+	bh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	base_halo.material_override = bh_mat
+	base_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.add_child(base_halo)
+
 	return g
 
 
 static func _build_select_ring(radius: float, is_hero: bool, is_boss: bool) -> MeshInstance3D:
+	# Chaos Gate dual-ring compass reticle with 4 cardinal ticks
 	var ring: MeshInstance3D = MeshInstance3D.new()
 	ring.name = "SelectRing"
 	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = radius * 1.05
-	torus.outer_radius = radius * 1.13
-	torus.rings = 32
+	torus.inner_radius = radius * 1.09
+	torus.outer_radius = radius * 1.17
+	torus.rings = 36
 	torus.ring_segments = 8
 	ring.mesh = torus
 	ring.position = Vector3(0.0, 0.075, 0.0)
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	var col: Color = Color(0.98, 0.82, 0.30) if is_hero else (Color(1.0, 0.22, 0.18) if is_boss else Color(0.92, 0.24, 0.20))
+	var col: Color = Color(0.46, 0.95, 1.0) if is_hero else (Color(1.0, 0.22, 0.18) if is_boss else Color(0.92, 0.24, 0.20))
 	mat.albedo_color = col
 	mat.emission_enabled = true
 	mat.emission = col
-	mat.emission_energy_multiplier = 1.55
+	mat.emission_energy_multiplier = 1.85
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var outer: MeshInstance3D = MeshInstance3D.new()
+	var o_torus: TorusMesh = TorusMesh.new()
+	o_torus.inner_radius = radius * 1.26
+	o_torus.outer_radius = radius * 1.30
+	o_torus.rings = 36
+	o_torus.ring_segments = 6
+	outer.mesh = o_torus
+	outer.material_override = mat
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.add_child(outer)
+
+	var tick_mesh: BoxMesh = BoxMesh.new()
+	tick_mesh.size = Vector3(0.075, 0.025, 0.22)
+	for i: int in range(4):
+		var ang: float = float(i) * (PI * 0.5)
+		var tick: MeshInstance3D = MeshInstance3D.new()
+		tick.mesh = tick_mesh
+		tick.material_override = mat
+		var tr: float = radius * 1.29
+		tick.position = Vector3(sin(ang) * tr, 0.005, cos(ang) * tr)
+		tick.rotation.y = ang
+		tick.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.add_child(tick)
+
 	ring.visible = false
 	return ring
 

@@ -47,6 +47,7 @@ var _target_h: float = 2.10
 
 var _flash_overlay_mat: StandardMaterial3D = null
 var _hover_overlay_mat: StandardMaterial3D = null
+var _rim_overlay_mat: ShaderMaterial = null
 
 
 func build(data: Dictionary, hero_flag: bool) -> void:
@@ -104,11 +105,25 @@ func build(data: Dictionary, hero_flag: bool) -> void:
 	_hover_overlay_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_hover_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
+	if ResourceLoader.exists("res://shaders/fresnel_rim.gdshader"):
+		var rim_sh: Shader = load("res://shaders/fresnel_rim.gdshader") as Shader
+		if rim_sh != null:
+			_rim_overlay_mat = ShaderMaterial.new()
+			_rim_overlay_mat.shader = rim_sh
+			if is_hero:
+				_rim_overlay_mat.set_shader_parameter("rim_color", Color(0.36, 0.90, 1.0, 1.0))
+				_rim_overlay_mat.set_shader_parameter("rim_strength", 0.24)
+			else:
+				_rim_overlay_mat.set_shader_parameter("rim_color", Color(0.85, 1.0, 0.35, 1.0) if not is_boss else Color(1.0, 0.42, 0.24, 1.0))
+				_rim_overlay_mat.set_shader_parameter("rim_strength", 0.16 if not is_boss else 0.22)
+			_rim_overlay_mat.set_shader_parameter("rim_power", 3.2)
+
 	if _anim_player != null and _anim_map.has("idle"):
 		_play_clip(str(_anim_map["idle"]), 0.0, true)
 
 	if _model_root != null:
 		_model_root.rotation.y = atan2(_desired_face_world_dir.x, _desired_face_world_dir.z)
+	_refresh_overlay_mat()
 
 
 func set_selected(selected: bool) -> void:
@@ -149,6 +164,8 @@ func _refresh_overlay_mat() -> void:
 		ov = _flash_overlay_mat
 	elif _hovered and not _dead:
 		ov = _hover_overlay_mat
+	elif not _dead and _rim_overlay_mat != null:
+		ov = _rim_overlay_mat
 	for mi_var: Variant in _hit_meshes:
 		var mi: MeshInstance3D = mi_var as MeshInstance3D
 		if mi != null and is_instance_valid(mi):
@@ -197,7 +214,7 @@ func get_head_world_pos() -> Vector3:
 
 func get_muzzle_world_pos() -> Vector3:
 	var origin: Vector3 = global_position if is_inside_tree() else position
-	return origin + _desired_face_world_dir * 0.62 + Vector3(0.0, _target_h * 0.56, 0.0)
+	return origin + _desired_face_world_dir * 0.72 + Vector3(0.0, _target_h * 0.70, 0.0)
 
 
 func _process(dt: float) -> void:

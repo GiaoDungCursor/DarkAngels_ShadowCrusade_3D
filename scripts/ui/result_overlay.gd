@@ -12,7 +12,12 @@ var _stars_lbl: Label
 var _stats_grid: GridContainer
 var _xp_hbox: HBoxContainer
 var _next_btn: Button
+var _retry_btn: Button
+var _wr_btn: Button
+var _mm_btn: Button
 var _frame: PanelContainer
+var _backdrop: ColorRect
+var _action_locked: bool = false
 
 
 func _init() -> void:
@@ -25,10 +30,10 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var backdrop: ColorRect = ColorRect.new()
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.01, 0.02, 0.03, 0.80)
-	add_child(backdrop)
+	_backdrop = ColorRect.new()
+	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backdrop.color = Color(0.01, 0.02, 0.03, 0.80)
+	add_child(_backdrop)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -36,7 +41,7 @@ func _build_ui() -> void:
 
 	_frame = PanelContainer.new()
 	_frame.custom_minimum_size = Vector2(720, 0)
-	_frame.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.96, GothicStyle.GOLD, 2, 8))
+	_frame.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN_BRIGHT, 0.96, 12, 2))
 	center.add_child(_frame)
 
 	var root: VBoxContainer = VBoxContainer.new()
@@ -92,45 +97,69 @@ func _build_ui() -> void:
 	_next_btn.custom_minimum_size = Vector2(165, 42)
 	GothicStyle.apply_button_theme(_next_btn, true, false, 13)
 	_next_btn.pressed.connect(func() -> void:
+		if _action_locked:
+			return
+		_lock_buttons()
 		GothicStyle.play_click_safe(self)
 		next_operation_requested.emit()
 	)
 	btn_row.add_child(_next_btn)
 
-	var retry_btn: Button = Button.new()
-	retry_btn.text = "RETRY OPERATION"
-	retry_btn.custom_minimum_size = Vector2(155, 42)
-	GothicStyle.apply_button_theme(retry_btn, false, false, 13)
-	retry_btn.pressed.connect(func() -> void:
+	_retry_btn = Button.new()
+	_retry_btn.text = "RETRY OPERATION"
+	_retry_btn.custom_minimum_size = Vector2(155, 42)
+	GothicStyle.apply_button_theme(_retry_btn, false, false, 13)
+	_retry_btn.pressed.connect(func() -> void:
+		if _action_locked:
+			return
+		_lock_buttons()
 		GothicStyle.play_click_safe(self)
 		retry_requested.emit()
 	)
-	btn_row.add_child(retry_btn)
+	btn_row.add_child(_retry_btn)
 
-	var wr_btn: Button = Button.new()
-	wr_btn.text = "WAR ROOM"
-	wr_btn.custom_minimum_size = Vector2(135, 42)
-	GothicStyle.apply_button_theme(wr_btn, false, false, 13)
-	wr_btn.pressed.connect(func() -> void:
+	_wr_btn = Button.new()
+	_wr_btn.text = "WAR ROOM"
+	_wr_btn.custom_minimum_size = Vector2(135, 42)
+	GothicStyle.apply_button_theme(_wr_btn, false, false, 13)
+	_wr_btn.pressed.connect(func() -> void:
+		if _action_locked:
+			return
+		_lock_buttons()
 		GothicStyle.play_click_safe(self)
 		war_room_requested.emit()
 	)
-	btn_row.add_child(wr_btn)
+	btn_row.add_child(_wr_btn)
 
-	var mm_btn: Button = Button.new()
-	mm_btn.text = "MAIN MENU"
-	mm_btn.custom_minimum_size = Vector2(135, 42)
-	GothicStyle.apply_button_theme(mm_btn, false, true, 13)
-	mm_btn.pressed.connect(func() -> void:
+	_mm_btn = Button.new()
+	_mm_btn.text = "MAIN MENU"
+	_mm_btn.custom_minimum_size = Vector2(135, 42)
+	GothicStyle.apply_button_theme(_mm_btn, false, true, 13)
+	_mm_btn.pressed.connect(func() -> void:
+		if _action_locked:
+			return
+		_lock_buttons()
 		GothicStyle.play_click_safe(self)
 		main_menu_requested.emit()
 	)
-	btn_row.add_child(mm_btn)
+	btn_row.add_child(_mm_btn)
+
+
+func _lock_buttons() -> void:
+	_action_locked = true
+	for b: Button in [_next_btn, _retry_btn, _wr_btn, _mm_btn]:
+		if b != null:
+			b.disabled = true
 
 
 func show_result(victory: bool, summary: Dictionary) -> void:
+	_action_locked = false
+	for b: Button in [_next_btn, _retry_btn, _wr_btn, _mm_btn]:
+		if b != null:
+			b.disabled = false
+
 	var border_col: Color = GothicStyle.GOLD_BRIGHT if victory else GothicStyle.CRIMSON
-	_frame.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.96, border_col, 2, 8))
+	_frame.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, border_col, 0.96, 12, 2))
 
 	_subtitle_lbl.text = "AFTER-ACTION REPORT • %s" % str(summary.get("mission_title", "")).to_upper()
 	_title_lbl.text = "FOR THE LION — VICTORY" if victory else "SQUAD OVERWHELMED"
@@ -189,6 +218,14 @@ func show_result(victory: bool, summary: Dictionary) -> void:
 	var can_next: bool = victory and mission_idx + 1 < 4
 	_next_btn.visible = can_next
 	visible = true
+	if _backdrop != null:
+		_backdrop.modulate.a = 0.0
+	_frame.modulate.a = 0.0
+	var tw: Tween = create_tween()
+	tw.set_parallel(true)
+	if _backdrop != null:
+		tw.tween_property(_backdrop, "modulate:a", 1.0, 0.22)
+	tw.tween_property(_frame, "modulate:a", 1.0, 0.28)
 
 
 func _add_stat_box(label_text: String, val_text: String, col: Color) -> void:

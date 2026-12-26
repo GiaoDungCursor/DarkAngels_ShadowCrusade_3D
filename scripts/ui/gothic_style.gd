@@ -14,8 +14,17 @@ const CYAN: Color = Color(0.28, 0.86, 0.96, 1.0)
 const AMBER: Color = Color(0.95, 0.62, 0.18, 1.0)
 const VIOLET: Color = Color(0.72, 0.36, 0.96, 1.0)
 
+# Chaos Gate x Dark Angels Tactical Hybrid Tokens
+const SLATE_DARK: Color = Color(0.035, 0.070, 0.092, 1.0)
+const ICE_CYAN: Color = Color(0.16, 0.78, 0.94, 1.0)
+const ICE_CYAN_BRIGHT: Color = Color(0.46, 0.94, 1.0, 1.0)
+const TOXIC_GREEN: Color = Color(0.55, 0.88, 0.16, 1.0)
+const WARP_VIOLET: Color = Color(0.66, 0.30, 1.0, 1.0)
+
 static var _header_font: Font = null
 static var _ui_font: Font = null
+static var _chamfer_cache: Dictionary = {}
+static var _tex_cache: Dictionary = {}
 
 
 static func get_header_font() -> Font:
@@ -222,9 +231,164 @@ static func get_wing_label(wing: String) -> String:
 static func load_texture_safe(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
+	if _tex_cache.has(path):
+		return _tex_cache[path] as Texture2D
 	if ResourceLoader.exists(path):
-		return load(path) as Texture2D
+		var tex: Texture2D = load(path) as Texture2D
+		if tex != null:
+			_tex_cache[path] = tex
+		return tex
 	return null
+
+
+static func make_chamfer_panel_style(
+	bg_col: Color = SLATE_DARK,
+	border_col: Color = ICE_CYAN,
+	bg_alpha: float = 0.86,
+	chamfer_px: int = 10,
+	border_px: int = 2
+) -> StyleBoxTexture:
+	var key: String = "%s_%s_%.2f_%d_%d" % [bg_col.to_html(false), border_col.to_html(false), bg_alpha, chamfer_px, border_px]
+	var tex: ImageTexture = _chamfer_cache.get(key) as ImageTexture
+	if tex == null:
+		var sz: int = 64
+		var img: Image = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+		var glow_pad: int = 2
+		var ch: float = float(chamfer_px)
+		var bw: float = float(border_px)
+		var half: float = float(sz) * 0.5
+		var inner_half: float = half - float(glow_pad)
+		var bright_b: Color = border_col.lightened(0.32)
+
+		for y: int in range(sz):
+			for x: int in range(sz):
+				var px: float = absf((float(x) + 0.5) - half)
+				var py: float = absf((float(y) + 0.5) - half)
+				# Chamfered octagonal signed distance (negative = inside)
+				var d_box: float = maxf(px - inner_half, py - inner_half)
+				var d_diag: float = (px + py - (inner_half * 2.0 - ch)) * 0.70710678
+				var sd: float = maxf(d_box, d_diag)
+				var col: Color = Color(0, 0, 0, 0)
+				if sd > 0.0:
+					if sd < float(glow_pad) + 0.4:
+						var ga: float = pow(1.0 - clampf(sd / (float(glow_pad) + 0.4), 0.0, 1.0), 1.8) * 0.34
+						col = Color(border_col.r, border_col.g, border_col.b, ga)
+				elif sd >= -bw:
+					# Outer beveled border with subtle top specular sheen
+					var top_boost: float = clampf(1.0 - (float(y) / float(sz)) * 1.4, 0.0, 1.0)
+					var bc: Color = border_col.lerp(bright_b, top_boost * 0.65)
+					col = Color(bc.r, bc.g, bc.b, 0.96)
+				elif sd >= -(bw + 1.0):
+					# Crisp hairline inner highlight
+					var hi_w: float = clampf(1.0 - (float(y) / float(sz)) * 1.5, 0.15, 0.55)
+					col = Color(
+						lerpf(bg_col.r, bright_b.r, hi_w),
+						lerpf(bg_col.g, bright_b.g, hi_w),
+						lerpf(bg_col.b, bright_b.b, hi_w),
+						clampf(bg_alpha + 0.06, 0.0, 1.0)
+					)
+				else:
+					# Subtle top-to-bottom slate gradient inside panel
+					var gy: float = float(y) / float(sz)
+					var lift: float = (1.0 - gy) * 0.045
+					col = Color(bg_col.r + lift, bg_col.g + lift * 1.3, bg_col.b + lift * 1.5, bg_alpha)
+				img.set_pixel(x, y, col)
+		tex = ImageTexture.create_from_image(img)
+		_chamfer_cache[key] = tex
+
+	var st: StyleBoxTexture = StyleBoxTexture.new()
+	st.texture = tex
+	var margin: float = float(maxi(14, chamfer_px + 5))
+	st.texture_margin_left = margin
+	st.texture_margin_right = margin
+	st.texture_margin_top = margin
+	st.texture_margin_bottom = margin
+	st.content_margin_left = 10
+	st.content_margin_right = 10
+	st.content_margin_top = 6
+	st.content_margin_bottom = 6
+	return st
+
+
+static func make_circle_badge_style(bg_col: Color, border_col: Color, border_w: int = 2) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = bg_col
+	sb.border_color = border_col
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(999)
+	sb.shadow_color = Color(border_col.r, border_col.g, border_col.b, 0.28)
+	sb.shadow_size = 4
+	return sb
+
+
+static func apply_chamfer_button_theme(btn: Button, primary: bool = false, danger: bool = false, font_size: int = 13) -> void:
+	var bg_n: Color = Color(0.06, 0.24, 0.34) if primary else (Color(0.24, 0.06, 0.07) if danger else SLATE_DARK)
+	var bg_h: Color = Color(0.11, 0.38, 0.50) if primary else (Color(0.38, 0.09, 0.10) if danger else Color(0.08, 0.20, 0.28))
+	var bg_p: Color = Color(0.04, 0.16, 0.24) if primary else (Color(0.18, 0.04, 0.05) if danger else Color(0.04, 0.12, 0.18))
+	var br_n: Color = ICE_CYAN_BRIGHT if primary else (CRIMSON if danger else ICE_CYAN)
+	var br_h: Color = GOLD_BRIGHT if primary else (Color(1.0, 0.48, 0.40) if danger else ICE_CYAN_BRIGHT)
+	var sn: StyleBoxTexture = make_chamfer_panel_style(bg_n, br_n, 0.92 if primary else 0.86, 8, 2 if primary else 1)
+	var sh: StyleBoxTexture = make_chamfer_panel_style(bg_h, br_h, 0.98, 8, 2)
+	var sp: StyleBoxTexture = make_chamfer_panel_style(bg_p, br_n, 0.98, 8, 2)
+	var sd: StyleBoxTexture = make_chamfer_panel_style(Color(0.05, 0.07, 0.08), Color(0.22, 0.28, 0.32), 0.52, 8, 1)
+	for st: StyleBoxTexture in [sn, sh, sp, sd]:
+		st.content_margin_left = 14
+		st.content_margin_right = 14
+		st.content_margin_top = 6
+		st.content_margin_bottom = 6
+	btn.add_theme_stylebox_override("normal", sn)
+	btn.add_theme_stylebox_override("hover", sh)
+	btn.add_theme_stylebox_override("pressed", sp)
+	btn.add_theme_stylebox_override("focus", sh)
+	btn.add_theme_stylebox_override("disabled", sd)
+	btn.add_theme_font_override("font", get_header_font())
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_color_override("font_color", Color(0.95, 0.99, 1.0) if primary else (Color(1.0, 0.84, 0.80) if danger else Color(0.88, 0.96, 1.0)))
+	btn.add_theme_color_override("font_hover_color", GOLD_BRIGHT if primary else Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_pressed_color", br_n)
+	btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.50, 0.54, 0.65))
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+static func apply_sleek_rail_button(btn: Button, font_size: int = 15, accent: Color = ICE_CYAN_BRIGHT) -> void:
+	var sn: StyleBoxFlat = StyleBoxFlat.new()
+	sn.bg_color = Color(0.02, 0.05, 0.07, 0.14)
+	sn.border_color = Color(accent.r, accent.g, accent.b, 0.34)
+	sn.border_width_left = 2
+	sn.border_width_top = 0
+	sn.border_width_right = 0
+	sn.border_width_bottom = 0
+	sn.content_margin_left = 14
+	sn.content_margin_right = 14
+	sn.content_margin_top = 6
+	sn.content_margin_bottom = 6
+
+	var sh: StyleBoxFlat = StyleBoxFlat.new()
+	sh.bg_color = Color(0.04, 0.18, 0.26, 0.52)
+	sh.border_color = accent
+	sh.border_width_left = 4
+	sh.border_width_top = 0
+	sh.border_width_right = 0
+	sh.border_width_bottom = 1
+	sh.content_margin_left = 22
+	sh.content_margin_right = 14
+	sh.content_margin_top = 6
+	sh.content_margin_bottom = 6
+
+	var sp: StyleBoxFlat = sh.duplicate() as StyleBoxFlat
+	sp.bg_color = Color(0.06, 0.26, 0.36, 0.72)
+
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.add_theme_stylebox_override("normal", sn)
+	btn.add_theme_stylebox_override("hover", sh)
+	btn.add_theme_stylebox_override("pressed", sp)
+	btn.add_theme_stylebox_override("focus", sh)
+	btn.add_theme_font_override("font", get_header_font())
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_color_override("font_color", Color(0.88, 0.94, 0.96, 0.92))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.80))
+	btn.add_theme_color_override("font_pressed_color", accent)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 
 static func play_click_safe(node: Node) -> void:

@@ -57,7 +57,7 @@ func _build_ui() -> void:
 	add_child(margin)
 
 	var frame: PanelContainer = PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.95, GothicStyle.GOLD, 2, 6))
+	frame.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.96, 12, 2))
 	margin.add_child(frame)
 
 	var root: VBoxContainer = VBoxContainer.new()
@@ -67,13 +67,13 @@ func _build_ui() -> void:
 	# Header
 	var header: HBoxContainer = HBoxContainer.new()
 	root.add_child(header)
-	var title: Label = GothicStyle.make_section_title("LIBRARIUM CODEX — CALIBAN ECHO ARCHIVE", 21, GothicStyle.GOLD_BRIGHT)
+	var title: Label = GothicStyle.make_section_title("LIBRARIUM CODEX — CALIBAN ECHO ARCHIVE", 21, GothicStyle.ICE_CYAN_BRIGHT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close_btn: Button = Button.new()
 	close_btn.text = "CLOSE"
 	close_btn.custom_minimum_size = Vector2(96, 34)
-	GothicStyle.apply_button_theme(close_btn, false, true, 12)
+	GothicStyle.apply_chamfer_button_theme(close_btn, false, true, 11)
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
@@ -87,12 +87,12 @@ func _build_ui() -> void:
 		btn.text = str(td["label"])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(0, 36)
-		GothicStyle.apply_button_theme(btn, tid == _active_tab, false, 12)
+		GothicStyle.apply_chamfer_button_theme(btn, tid == _active_tab, false, 11)
 		btn.pressed.connect(_on_tab_selected.bind(tid))
 		tab_row.add_child(btn)
 		_tab_buttons[tid] = btn
 
-	root.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
+	root.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
 
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

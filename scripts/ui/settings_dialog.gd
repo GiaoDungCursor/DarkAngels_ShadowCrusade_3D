@@ -16,6 +16,7 @@ var _grid_check: CheckBox
 var _threat_check: CheckBox
 var _intents_check: CheckBox
 var _shake_check: CheckBox
+var _cutscene_check: CheckBox
 var _diff_desc_lbl: Label
 var _suppress_signals: bool = false
 
@@ -53,7 +54,7 @@ func _build_ui() -> void:
 
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(540, 0)
-	panel.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.95, GothicStyle.GOLD, 2, 6))
+	panel.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(GothicStyle.SLATE_DARK, GothicStyle.ICE_CYAN, 0.96, 12, 2))
 	center.add_child(panel)
 
 	var root: VBoxContainer = VBoxContainer.new()
@@ -63,17 +64,17 @@ func _build_ui() -> void:
 	# Header
 	var header: HBoxContainer = HBoxContainer.new()
 	root.add_child(header)
-	var title: Label = GothicStyle.make_section_title("COMMAND SETTINGS", 20, GothicStyle.GOLD_BRIGHT)
+	var title: Label = GothicStyle.make_section_title("COMMAND SETTINGS", 20, GothicStyle.ICE_CYAN_BRIGHT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close_btn: Button = Button.new()
 	close_btn.text = "X"
 	close_btn.custom_minimum_size = Vector2(34, 30)
-	GothicStyle.apply_button_theme(close_btn, false, true, 13)
+	GothicStyle.apply_chamfer_button_theme(close_btn, false, true, 12)
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
-	root.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
+	root.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
 
 	# Difficulty section
 	root.add_child(GothicStyle.make_section_title("CRUSADE DIFFICULTY", 12, GothicStyle.GOLD))
@@ -139,12 +140,14 @@ func _build_ui() -> void:
 	_threat_check = _make_toggle("Threat Overlay", "show_threat")
 	_intents_check = _make_toggle("Enemy Intents", "show_intents")
 	_shake_check = _make_toggle("Camera Shake", "camera_shake")
+	_cutscene_check = _make_toggle("Auto-Play Cutscenes", "auto_cutscenes")
 	grid.add_child(_grid_check)
 	grid.add_child(_threat_check)
 	grid.add_child(_intents_check)
 	grid.add_child(_shake_check)
+	grid.add_child(_cutscene_check)
 
-	root.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
+	root.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
 
 	# Footer
 	var footer: HBoxContainer = HBoxContainer.new()
@@ -153,7 +156,7 @@ func _build_ui() -> void:
 	var done_btn: Button = Button.new()
 	done_btn.text = "CONFIRM & CLOSE"
 	done_btn.custom_minimum_size = Vector2(180, 38)
-	GothicStyle.apply_button_theme(done_btn, true, false, 13)
+	GothicStyle.apply_chamfer_button_theme(done_btn, true, false, 12)
 	done_btn.pressed.connect(close)
 	footer.add_child(done_btn)
 
@@ -236,7 +239,7 @@ func _refresh_diff_buttons(active_diff: String) -> void:
 	for did_var: Variant in _diff_buttons.keys():
 		var did: String = str(did_var)
 		var btn: Button = _diff_buttons[did] as Button
-		GothicStyle.apply_button_theme(btn, did == active_diff, did == "deathwing" and did == active_diff, 13)
+		GothicStyle.apply_chamfer_button_theme(btn, did == active_diff, did == "deathwing" and did == active_diff, 12)
 	var gd: Node = _get_gd()
 	if gd != null and gd.has_method("get_difficulty_mult"):
 		var info: Dictionary = gd.call("get_difficulty_mult", active_diff)
@@ -267,6 +270,8 @@ func _sync_from_campaign() -> void:
 	_threat_check.button_pressed = bool(s.get("show_threat", true))
 	_intents_check.button_pressed = bool(s.get("show_intents", true))
 	_shake_check.button_pressed = bool(s.get("camera_shake", true))
+	if _cutscene_check != null:
+		_cutscene_check.button_pressed = bool(s.get("auto_cutscenes", true))
 	_suppress_signals = false
 
 

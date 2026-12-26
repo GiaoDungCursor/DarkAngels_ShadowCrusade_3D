@@ -614,7 +614,11 @@ func handle_tile_tap(pos: Vector2i) -> void:
 		attack_basic(pos)
 		return
 
-	# Smart context-aware move: empty walkable tile moves hero even in attack mode
+	# Strict target safety in attack mode so missed clicks near a Base never waste AP walking
+	if action_mode == "attack":
+		action_rejected.emit("No target here — click a crimson-framed target (or [M] to Move)", pos)
+		return
+	# Smart context-aware move: empty walkable tile moves hero in move mode
 	move_hero(selected_hero_index, pos)
 
 
@@ -1101,6 +1105,8 @@ func attack_basic(target_pos: Vector2i) -> bool:
 		_damage_structure_at(target_pos, int(prev_info.get("avg_dmg", 20)))
 
 	_check_mission_end()
+	if mission_status == "active" and action_mode == "attack" and int(squad[selected_hero_index].get("ap", 0)) > 0:
+		action_mode = "attack"
 	state_changed.emit()
 	return true
 
@@ -1325,6 +1331,12 @@ func use_skill(target_pos: Vector2i) -> bool:
 					_apply_damage_to_enemy(best_ei, leap_dmg, true, str(hero["name"]))
 					if bool(enemies[best_ei].get("alive", false)):
 						_apply_stun_to_enemy(best_ei, 2)
+				else:
+					for d_sl: Vector2i in TP.DIRS_4:
+						var nb_sl: Vector2i = target_pos + d_sl
+						if _is_destroyable_structure_at(nb_sl):
+							_damage_structure_at(nb_sl, int(sk.get("base_damage", 48)))
+							break
 				_check_tile_objective_pickup(selected_hero_index, target_pos)
 				_check_extraction(selected_hero_index, target_pos)
 
@@ -1405,6 +1417,8 @@ func use_skill(target_pos: Vector2i) -> bool:
 				else:
 					_add_log("%s pierces %s with Mind Worm (Stunned 1t)." % [str(hero["name"]), str(e_m["name"])], sk_color)
 				_compute_enemy_intents()
+			elif _is_destroyable_structure_at(target_pos):
+				_damage_structure_at(target_pos, int(sk.get("base_damage", 36)))
 
 		"aversion_hex":
 			vfx_triggered.emit({
@@ -1427,6 +1441,8 @@ func use_skill(target_pos: Vector2i) -> bool:
 					enemies[ei_h] = e_h
 					if hex_dmg > 0:
 						_apply_damage_to_enemy(ei_h, hex_dmg, false, str(sk.get("name", "Aversion Hex")), true)
+				if hex_dmg > 0 and _is_destroyable_structure_at(p):
+					_damage_structure_at(p, hex_dmg)
 			_add_log("%s casts Aversion Hex at (%d,%d) (%d psychic dmg, Hexed 2t)." % [str(hero["name"]), target_pos.x, target_pos.y, hex_dmg], sk_color)
 
 	selected_skill_id = ""
