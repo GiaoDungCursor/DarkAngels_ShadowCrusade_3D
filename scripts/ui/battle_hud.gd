@@ -77,6 +77,8 @@ var _help_layer: CanvasLayer
 var _settings_dlg: SettingsDialog
 var _codex_dlg: CodexPanel
 var _result_overlay: ResultOverlay
+var _tutorial_coach: TutorialCoach
+var _stim_confirm_until: float = 0.0
 var _hud_root: Control
 
 
@@ -116,9 +118,23 @@ func setup(engine: BattleEngine, camera_rig: Node) -> void:
 	update_all()
 
 	var qa_mode: bool = "--qa-capture" in OS.get_cmdline_user_args()
-	if not qa_mode and not _onboarding_shown and _engine != null and _engine.turn_number == 1 and _engine.phase == "squad":
+	var qa_any: bool = qa_mode or ("--qa-cutscene-verify" in OS.get_cmdline_user_args()) or ("--qa-base-target-verify" in OS.get_cmdline_user_args()) or ("--qa-gameplay-reel" in OS.get_cmdline_user_args())
+	if _engine != null:
+		if not _engine.unit_moved.is_connected(_on_tutorial_unit_moved):
+			_engine.unit_moved.connect(_on_tutorial_unit_moved)
+		if not _engine.vfx_triggered.is_connected(_on_tutorial_vfx):
+			_engine.vfx_triggered.connect(_on_tutorial_vfx)
+	if not qa_any and not _onboarding_shown and _engine != null and _engine.mission_index == 0 and _engine.turn_number == 1 and _engine.phase == "squad":
+		var show_tut: bool = true
+		if is_inside_tree() and has_node("/root/CampaignManager"):
+			var st: Dictionary = get_node("/root/CampaignManager").get("settings") as Dictionary
+			if st != null:
+				show_tut = bool(st.get("show_tutorial", true))
 		_onboarding_shown = true
-		show_action_toast("3 AP • 100% HIT! Break STUN bars to EXECUTE (+1 Squad AP) • [K] Force Strike • [T] Aegis", false, 5.2)
+		if show_tut and _tutorial_coach != null:
+			_tutorial_coach.start_tutorial()
+		else:
+			show_action_toast("3 AP • 100% HIT! Break STUN to EXECUTE (+1 Squad AP) • [R] Orbital Cannon", false, 4.6)
 
 
 func set_cinematic_fade(faded: bool) -> void:
@@ -145,6 +161,9 @@ func _build_hud() -> void:
 	_build_zone7_enemy_roster()
 	_build_phase_banner()
 	_build_action_toast()
+	_tutorial_coach = TutorialCoach.new()
+	_tutorial_coach.name = "TutorialCoach"
+	_hud_root.add_child(_tutorial_coach)
 
 
 # ---------- Zone 1: Top-Left Objective Ribbon ----------
@@ -282,11 +301,18 @@ func _build_zone2_warp_medallion() -> void:
 	mv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_medallion_panel.add_child(mv)
 
+	var th_hdr: Label = Label.new()
+	th_hdr.text = "THREAT"
+	th_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	th_hdr.add_theme_font_size_override("font_size", 7)
+	th_hdr.add_theme_color_override("font_color", Color(0.82, 0.68, 1.0))
+	mv.add_child(th_hdr)
+
 	_threat_pct_lbl = Label.new()
 	_threat_pct_lbl.text = "15%"
 	_threat_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_threat_pct_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
-	_threat_pct_lbl.add_theme_font_size_override("font_size", 19)
+	_threat_pct_lbl.add_theme_font_size_override("font_size", 17)
 	_threat_pct_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 1.0))
 	mv.add_child(_threat_pct_lbl)
 
@@ -372,7 +398,7 @@ func _build_zone3_top_right_utility() -> void:
 	center_b.pressed.connect(_focus_selected_hero)
 	row.add_child(center_b)
 
-	_reserve_toggle_btn = _make_util_btn("POD", "Reserve Drop Pods (2 CP)", 40)
+	_reserve_toggle_btn = _make_util_btn("PODS:2", "Reserve Drop Pods (2 CP to deploy)", 58)
 	_reserve_toggle_btn.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
 		_reserve_open = not _reserve_open
@@ -736,10 +762,17 @@ func _build_zone7_enemy_roster() -> void:
 	_enemy_boss_meta_lbl.add_theme_color_override("font_color", Color(0.84, 0.94, 0.72))
 	bv.add_child(_enemy_boss_meta_lbl)
 
+	var enemy_scroll: ScrollContainer = ScrollContainer.new()
+	enemy_scroll.custom_minimum_size = Vector2(182, 224)
+	enemy_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	enemy_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rail.add_child(enemy_scroll)
+
 	_enemy_list_vbox = VBoxContainer.new()
+	_enemy_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_enemy_list_vbox.add_theme_constant_override("separation", 4)
 	_enemy_list_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rail.add_child(_enemy_list_vbox)
+	enemy_scroll.add_child(_enemy_list_vbox)
 
 
 func _build_phase_banner() -> void:
@@ -906,12 +939,27 @@ func _build_overlays() -> void:
 	hgl.add_theme_font_size_override("font_size", 11)
 	hgl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
 	hg_note.add_child(hgl)
+	var h_btns: HBoxContainer = HBoxContainer.new()
+	h_btns.add_theme_constant_override("separation", 8)
+	hv.add_child(h_btns)
+	var h_replay: Button = Button.new()
+	h_replay.text = "REPLAY TUTORIAL"
+	h_replay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h_replay.custom_minimum_size = Vector2(0, 36)
+	GothicStyle.apply_chamfer_button_theme(h_replay, false, false, 11)
+	h_replay.pressed.connect(func() -> void:
+		toggle_help()
+		if _tutorial_coach != null:
+			_tutorial_coach.start_tutorial()
+	)
+	h_btns.add_child(h_replay)
 	var hclose: Button = Button.new()
 	hclose.text = "CLOSE [H]"
+	hclose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hclose.custom_minimum_size = Vector2(0, 36)
 	GothicStyle.apply_button_theme(hclose, true, false, 12)
 	hclose.pressed.connect(toggle_help)
-	hv.add_child(hclose)
+	h_btns.add_child(hclose)
 
 
 func _add_pause_btn(parent: VBoxContainer, txt: String, primary: bool, danger: bool, cb: Callable) -> void:
@@ -973,7 +1021,7 @@ func update_all() -> void:
 
 	var res_cnt: int = _engine.reserve_squad.size()
 	_reserve_toggle_btn.visible = res_cnt > 0
-	_reserve_toggle_btn.text = "P:%d" % res_cnt
+	_reserve_toggle_btn.text = "PODS:%d" % res_cnt
 
 	_refresh_objectives()
 	_refresh_squad_rail()
@@ -1064,6 +1112,18 @@ func show_mission_result(victory: bool, summary: Dictionary) -> void:
 	_result_overlay.show_result(victory, summary)
 
 
+func is_result_visible() -> bool:
+	return _result_overlay != null and _result_overlay.visible
+
+
+func expand_objectives_panel() -> void:
+	_obj_detail_expanded = true
+	if _obj_detail_panel != null:
+		_obj_detail_panel.visible = true
+	if _obj_chevron_btn != null:
+		_obj_chevron_btn.text = "^"
+
+
 func toggle_pause() -> void:
 	GothicStyle.play_click_safe(self)
 	_help_layer.visible = false
@@ -1110,8 +1170,13 @@ func _refresh_objectives() -> void:
 		if _engine.boss_defeated:
 			done_primary += 1
 
+	var obj_type: String = str(_engine.map_data.get("objective_type", ""))
+	if obj_type == "recover_cipher_and_extract":
+		total_primary = 3
+		done_primary = (1 if _engine.relic_recovered else 0) + mini(2, _engine.extracted_heroes.size())
 	if total_primary > 0:
-		_obj_title_lbl.text = map_title
+		var dir_info: Dictionary = _engine.get_remaining_objective_directive()
+		_obj_title_lbl.text = str(dir_info.get("text", map_title))
 		_obj_counter_lbl.text = "%d/%d" % [done_primary, total_primary]
 	else:
 		_obj_title_lbl.text = map_title
@@ -1342,19 +1407,34 @@ func _refresh_command_dock() -> void:
 
 	_update_dock_header_text()
 
-	_add_icon_tile("M", "MOV" if not is_dash else "DSH", "MOVE / DASH", _engine.action_mode == "move", can_act, GothicStyle.ICE_CYAN_BRIGHT, "Advance along the cyan contour. Costs 1 AP.", func() -> void:
+	_add_icon_tile("M", "MOVE" if not is_dash else "DASH", "MOVE / DASH", _engine.action_mode == "move", can_act, GothicStyle.ICE_CYAN_BRIGHT, "Advance along the cyan contour. Costs 1 AP.", func() -> void:
 		_engine.set_action_mode("move")
-	)
-	_add_icon_tile("F", "ATK", "SELECT TARGET", _engine.action_mode == "attack" and not force_armed, can_act, GothicStyle.AMBER, "100%% Hit weapon fire • DMG %d • RNG %d • +1 Stun." % [int(hero.get("base_damage", 20)), int(hero.get("weapon_range", 4))], func() -> void:
+	, "1AP")
+	_add_icon_tile("F", "FIRE", "SELECT TARGET", _engine.action_mode == "attack" and not force_armed, can_act, GothicStyle.AMBER, "100%% Hit weapon fire • DMG %d • RNG %d • +1 Stun." % [int(hero.get("base_damage", 20)), int(hero.get("weapon_range", 4))], func() -> void:
 		_engine.set_action_mode("attack")
 		if _engine.get_attackable_tiles().is_empty():
 			show_action_toast("No target in weapon range or LOS — press [M] to move closer!", true, 2.6)
-	)
+	, "1AP")
 	var force_usable: bool = force_armed or (can_act and _engine.command_points >= BattleEngine.FORCE_STRIKE_CP_COST)
-	_add_icon_tile("K", "FRC", "FORCE STRIKE", force_armed, force_usable, Color(1.0, 0.90, 0.24), "1 CP • +12 DMG & +2 Stun on next basic shot!", func() -> void:
+	_add_icon_tile("K", "FORCE", "FORCE STRIKE", force_armed, force_usable, Color(1.0, 0.90, 0.24), "1 CP • +12 DMG & +2 Stun on next basic shot!", func() -> void:
 		_engine.toggle_force_strike()
 	, "ON" if force_armed else "1CP")
 
+	var skill_short_map: Dictionary = {
+		"plasma_volley": "PLASMA",
+		"lions_litany": "LITANY",
+		"orbital_lance": "CANNON",
+		"overcharge_blast": "BLAST",
+		"thermal_vent": "VENT",
+		"narthecium_mend": "MEND",
+		"stimm_surge": "SURGE",
+		"shadow_leap": "LEAP",
+		"shroud_grenade": "SMOKE",
+		"suppressing_barrage": "BARRAGE",
+		"fortified_overwatch": "WATCH+",
+		"mind_worm": "MIND",
+		"aversion_hex": "HEX"
+	}
 	var cds: Dictionary = hero.get("cooldowns", {}) as Dictionary
 	for sk_var: Variant in hero.get("skills", []):
 		if not (sk_var is Dictionary):
@@ -1367,43 +1447,52 @@ func _refresh_command_dock() -> void:
 		var usable: bool = can_act and cd <= 0 and ap >= ap_cost and _engine.command_points >= cp_cost
 		var active: bool = (_engine.action_mode == "skill" and _engine.selected_skill_id == sid)
 		var sk_name: String = str(sk.get("name", "")).to_upper()
-		var short_glyph: String = sk_name.left(3)
+		var short_glyph: String = str(skill_short_map.get(sid, sk_name.left(6)))
 		var tip_desc: String = "%d AP%s • %s" % [ap_cost, (" • %d CP" % cp_cost) if cp_cost > 0 else "", str(sk.get("description", ""))]
-		var badge: String = ("CD%d" % cd) if cd > 0 else (("%dCP" % cp_cost) if cp_cost > 0 else "")
-		_add_icon_tile(str(sk.get("hotkey", "")), short_glyph, sk_name, active, usable, sk.get("color", GothicStyle.GOLD), tip_desc, func() -> void:
+		var badge: String = ("CD%d" % cd) if cd > 0 else ("%dCP" % cp_cost)
+		var is_sig: bool = (sid == "orbital_lance")
+		var sk_accent: Color = Color(1.0, 0.78, 0.20) if is_sig else (sk.get("color", GothicStyle.GOLD) as Color)
+		_add_icon_tile(str(sk.get("hotkey", "")), short_glyph, sk_name, active, usable, sk_accent, tip_desc, func() -> void:
 			_engine.select_skill(sid)
-		, badge)
+		, badge, is_sig)
 
 	var aegis_cd: int = int(hero.get("aegis_cd", 0))
 	var aegis_cost: int = _engine.get_aegis_cp_cost()
 	var aegis_gain: int = BattleEngine.AEGIS_SHIELD_DEATHWING if str(hero.get("wing", "")) == "deathwing" else BattleEngine.AEGIS_SHIELD_BASE
 	var aegis_usable: bool = can_act and aegis_cd <= 0 and _engine.command_points >= aegis_cost
 	var aegis_tag: String = ("CD%d" % aegis_cd) if aegis_cd > 0 else ("0CP" if aegis_cost == 0 else ("%dCP" % aegis_cost))
-	_add_icon_tile("T", "SHD", "AEGIS SHIELD", false, aegis_usable, GothicStyle.ICE_CYAN_BRIGHT, "1 AP, %s • Gain +%d Shield immediately." % [aegis_tag, aegis_gain], func() -> void:
+	_add_icon_tile("T", "SHIELD", "AEGIS SHIELD", false, aegis_usable, GothicStyle.ICE_CYAN_BRIGHT, "1 AP, %s • Gain +%d Shield immediately." % [aegis_tag, aegis_gain], func() -> void:
 		_engine.use_aegis_shield()
 	, aegis_tag)
 
-	_add_icon_tile("O", "OW", "OVERWATCH", _engine.action_mode == "overwatch", can_act, GothicStyle.GOLD, "Reaction fire +15 Shield when enemies advance.", func() -> void:
+	_add_icon_tile("O", "WATCH", "OVERWATCH", _engine.action_mode == "overwatch", can_act, GothicStyle.GOLD, "Reaction fire +15 Shield when enemies advance.", func() -> void:
 		_engine.set_action_mode("overwatch")
-	)
-	_add_icon_tile("B", "MLT", "MELTA BOMB", _engine.action_mode == "plant_bomb", can_act, Color(1.0, 0.45, 0.16), "1 AP • Plant bomb (RNG 2, 120 DMG next turn vs Bases).", func() -> void:
+	, "1AP")
+	_add_icon_tile("B", "MELTA", "MELTA BOMB", _engine.action_mode == "plant_bomb", can_act, Color(1.0, 0.45, 0.16), "1 AP • Plant bomb (RNG 2, 120 DMG next turn vs Bases).", func() -> void:
 		_engine.set_action_mode("plant_bomb")
-	)
+	, "1AP")
 	var beacon_ready: bool = (_engine.phase == "squad" and _engine.mission_status == "active" and bool(hero.get("alive", false)) and not bool(_engine._beacon_deployed_this_turn))
-	_add_icon_tile("V", "BCN", "DROP BEACON", _engine.action_mode == "deploy_beacon", beacon_ready, GothicStyle.ICE_CYAN_BRIGHT, "0 AP (Free 1/turn) • Orbital Drop Beacon (RNG 6).", func() -> void:
+	_add_icon_tile("V", "BEACON", "DROP BEACON", _engine.action_mode == "deploy_beacon", beacon_ready, GothicStyle.ICE_CYAN_BRIGHT, "0 AP (Free 1/turn) • Orbital Drop Beacon (RNG 6).", func() -> void:
 		_engine.set_action_mode("deploy_beacon")
-	, "0AP")
+	, "FREE")
 
 	var stim_cd: int = int(hero.get("med_stim_cd", 0))
 	var stim_usable: bool = can_act and stim_cd <= 0 and _engine.command_points >= BattleEngine.MED_STIM_CP_COST
 	var stim_tag: String = ("CD%d" % stim_cd) if stim_cd > 0 else "1CP"
-	_add_icon_tile("G", "STM", "FIELD MED-STIM", false, stim_usable, Color(0.28, 0.96, 0.58), "1 AP, 1 CP • +35 HP, +15 Shield & Cleanse.", func() -> void:
+	_add_icon_tile("G", "STIM", "FIELD MED-STIM", false, stim_usable, Color(0.28, 0.96, 0.58), "1 AP, 1 CP • +35 HP, +15 Shield & Cleanse.", func() -> void:
+		var h_now: Dictionary = _engine.get_selected_hero()
+		var now_s: float = float(Time.get_ticks_msec()) / 1000.0
+		if not h_now.is_empty() and int(h_now.get("hp", 0)) >= int(h_now.get("max_hp", 1)) and now_s > _stim_confirm_until:
+			_stim_confirm_until = now_s + 3.5
+			show_action_toast("Already at Full HP! Click STIM [G] again for +15 Shield only.", true, 3.0)
+			return
+		_stim_confirm_until = 0.0
 		_engine.use_med_stim()
 	, stim_tag)
 
-	_add_icon_tile("U", "UND", "UNDO MOVE", false, _engine.can_undo_move(), Color(0.56, 0.88, 1.0), "Revert last move and refund AP.", func() -> void:
+	_add_icon_tile("U", "UNDO", "UNDO MOVE", false, _engine.can_undo_move(), Color(0.56, 0.88, 1.0), "Revert last move and refund AP.", func() -> void:
 		_engine.undo_last_move()
-	)
+	, "FREE")
 
 
 func _update_dock_header_text() -> void:
@@ -1412,18 +1501,7 @@ func _update_dock_header_text() -> void:
 		_dock_desc_lbl.text = _hovered_action_desc
 		return
 	var hero: Dictionary = _engine.get_selected_hero()
-	if not hero.is_empty() and bool(hero.get("force_strike_armed", false)):
-		_dock_mode_lbl.text = "FORCE STRIKE ARMED"
-		_dock_desc_lbl.text = "Next basic attack deals +12 DMG & +2 Stun (100% HIT)."
-		return
 	match _engine.action_mode:
-		"attack":
-			if _engine.get_attackable_tiles().is_empty():
-				_dock_mode_lbl.text = "NO TARGET IN RANGE"
-				_dock_desc_lbl.text = "Advance closer or clear Line of Sight ([M] to Move)."
-			else:
-				_dock_mode_lbl.text = "SELECT TARGET"
-				_dock_desc_lbl.text = "Click any crimson-framed enemy or Base (100% HIT)."
 		"skill":
 			var sk: Dictionary = _engine.get_selected_skill()
 			_dock_mode_lbl.text = str(sk.get("name", "SKILL")).to_upper()
@@ -1437,9 +1515,23 @@ func _update_dock_header_text() -> void:
 		"deploy_reserve":
 			_dock_mode_lbl.text = "DROP POD TARGET"
 			_dock_desc_lbl.text = "Click a glowing cyan drop zone tile (2 CP)."
+		"attack":
+			if not hero.is_empty() and bool(hero.get("force_strike_armed", false)):
+				_dock_mode_lbl.text = "FORCE STRIKE ARMED"
+				_dock_desc_lbl.text = "Next basic attack deals +12 DMG & +2 Stun (100% HIT)."
+			elif _engine.get_attackable_tiles().is_empty():
+				_dock_mode_lbl.text = "NO TARGET IN RANGE"
+				_dock_desc_lbl.text = "Advance closer or clear Line of Sight ([M] to Move)."
+			else:
+				_dock_mode_lbl.text = "SELECT TARGET"
+				_dock_desc_lbl.text = "Click any crimson-framed enemy or Base (100% HIT)."
 		_:
-			_dock_mode_lbl.text = "MOVE / SELECT TARGET"
-			_dock_desc_lbl.text = "Click inside the cyan contour to move, or click an enemy to strike."
+			if not hero.is_empty() and bool(hero.get("force_strike_armed", false)):
+				_dock_mode_lbl.text = "FORCE STRIKE ARMED"
+				_dock_desc_lbl.text = "Next basic attack deals +12 DMG & +2 Stun (100% HIT)."
+			else:
+				_dock_mode_lbl.text = "MOVE / SELECT TARGET"
+				_dock_desc_lbl.text = "Click inside cyan border to move, enemy to strike, or [R] CANNON."
 
 
 func _add_icon_tile(
@@ -1451,26 +1543,34 @@ func _add_icon_tile(
 	accent: Color,
 	desc: String,
 	cb: Callable,
-	badge_txt: String = ""
+	badge_txt: String = "",
+	is_signature: bool = false
 ) -> void:
 	var btn: Button = Button.new()
-	btn.custom_minimum_size = Vector2(48, 48)
+	btn.custom_minimum_size = Vector2(58 if is_signature else 53, 52)
 	btn.tooltip_text = "%s [%s]\n%s" % [full_title, hotkey, desc]
 	btn.disabled = not is_enabled
-	btn.text = "%s\n%s" % [glyph_txt, badge_txt if not badge_txt.is_empty() else ("[%s]" % hotkey)]
+	btn.text = "%s\n[%s]%s" % [glyph_txt, hotkey, (" " + badge_txt) if not badge_txt.is_empty() else ""]
 	btn.add_theme_font_override("font", GothicStyle.get_header_font())
-	btn.add_theme_font_size_override("font_size", 10)
+	btn.add_theme_font_size_override("font_size", 8)
 
 	var ns: StyleBoxFlat = StyleBoxFlat.new()
-	ns.bg_color = Color(0.05, 0.22, 0.34, 0.96) if is_active else (Color(0.04, 0.10, 0.14, 0.90) if is_enabled else Color(0.04, 0.06, 0.08, 0.50))
-	ns.border_color = accent.lightened(0.25) if is_active else (Color(accent.r, accent.g, accent.b, 0.65) if is_enabled else Color(0.22, 0.28, 0.32, 0.45))
-	ns.set_border_width_all(2 if is_active else 1)
+	if is_signature and is_enabled:
+		ns.bg_color = Color(0.24, 0.14, 0.03, 0.96) if not is_active else Color(0.36, 0.22, 0.04, 0.98)
+		ns.border_color = Color(1.0, 0.84, 0.26)
+		ns.set_border_width_all(2)
+		ns.shadow_color = Color(1.0, 0.62, 0.14, 0.45)
+		ns.shadow_size = 6
+	else:
+		ns.bg_color = Color(0.05, 0.22, 0.34, 0.96) if is_active else (Color(0.04, 0.10, 0.14, 0.90) if is_enabled else Color(0.04, 0.06, 0.08, 0.50))
+		ns.border_color = accent.lightened(0.25) if is_active else (Color(accent.r, accent.g, accent.b, 0.65) if is_enabled else Color(0.22, 0.28, 0.32, 0.45))
+		ns.set_border_width_all(2 if is_active else 1)
+		if is_active:
+			ns.shadow_color = Color(accent.r, accent.g, accent.b, 0.45)
+			ns.shadow_size = 5
 	ns.set_corner_radius_all(3)
-	ns.content_margin_left = 2
-	ns.content_margin_right = 2
-	if is_active:
-		ns.shadow_color = Color(accent.r, accent.g, accent.b, 0.45)
-		ns.shadow_size = 5
+	ns.content_margin_left = 1
+	ns.content_margin_right = 1
 	var hs: StyleBoxFlat = ns.duplicate() as StyleBoxFlat
 	hs.bg_color = Color(0.08, 0.28, 0.42, 0.98)
 	hs.border_color = accent.lightened(0.35)
@@ -1543,6 +1643,10 @@ func _refresh_enemy_roster() -> void:
 		_enemy_boss_name_lbl.text = "OBJECTIVE TARGETS"
 		_enemy_boss_meta_lbl.text = "%d STRUCTURES LEFT" % struct_list.size()
 		_enemy_boss_name_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
+	elif str(_engine.map_data.get("objective_type", "")) == "recover_cipher_and_extract" and _engine.mission_status == "active":
+		_enemy_boss_name_lbl.text = "OBJECTIVE TARGETS"
+		_enemy_boss_meta_lbl.text = "EXTRACT %d/2" % mini(2, _engine.extracted_heroes.size()) if _engine.relic_recovered else "CIPHER PENDING"
+		_enemy_boss_name_lbl.add_theme_color_override("font_color", GothicStyle.EMERALD_BRIGHT if _engine.relic_recovered else GothicStyle.GOLD_BRIGHT)
 	else:
 		_enemy_boss_name_lbl.text = "HOSTILE FORCES"
 		_enemy_boss_meta_lbl.text = "SECTOR CLEAR"
@@ -1558,10 +1662,8 @@ func _refresh_enemy_roster() -> void:
 	)
 
 	var shown_count: int = 0
-	var max_total: int = 5
+	var max_total: int = 12
 	var max_show_enemies: int = mini(max_total, alive_list.size())
-	if not struct_list.is_empty() and max_show_enemies > max_total - mini(struct_list.size(), 2):
-		max_show_enemies = max_total - mini(struct_list.size(), 2)
 	for idx: int in range(max_show_enemies):
 		shown_count += 1
 		var e: Dictionary = alive_list[idx]
@@ -1737,6 +1839,58 @@ func _refresh_enemy_roster() -> void:
 		s_hp_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT if s_in_range else Color(1.0, 0.84, 0.68))
 		s_row.add_child(s_hp_lbl)
 
+	# Op III clickable objective card when all enemies are cleared
+	if alive_list.is_empty() and str(_engine.map_data.get("objective_type", "")) == "recover_cipher_and_extract" and _engine.mission_status == "active":
+		var dir_op3: Dictionary = _engine.get_remaining_objective_directive()
+		var op3_pos: Vector2i = dir_op3.get("focus_pos", Vector2i(-1, -1)) as Vector2i
+		var op3_col: Color = GothicStyle.EMERALD_BRIGHT if _engine.relic_recovered else GothicStyle.GOLD_BRIGHT
+		var op3_bg: Color = Color(0.04, 0.14, 0.08) if _engine.relic_recovered else Color(0.14, 0.10, 0.03)
+		var op3_card: PanelContainer = PanelContainer.new()
+		op3_card.custom_minimum_size = Vector2(174, 42)
+		var op3_sb: StyleBoxTexture = GothicStyle.make_chamfer_panel_style(op3_bg, op3_col, 0.94, 6, 2)
+		op3_sb.content_margin_left = 7
+		op3_sb.content_margin_right = 7
+		op3_sb.content_margin_top = 4
+		op3_sb.content_margin_bottom = 4
+		op3_card.add_theme_stylebox_override("panel", op3_sb)
+		op3_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		op3_card.tooltip_text = "Click to pan camera to objective"
+		op3_card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				GothicStyle.play_click_safe(self)
+				if _camera_rig != null and _camera_rig.has_method("focus_world") and TacticalPathfinder.is_inside(op3_pos):
+					var wp_o: Vector3 = GameData.grid_to_world(op3_pos, _engine.get_tile_elevation(op3_pos))
+					_camera_rig.call("focus_world", wp_o, 20.0)
+		)
+		_enemy_list_vbox.add_child(op3_card)
+
+		var o_row: HBoxContainer = HBoxContainer.new()
+		o_row.add_theme_constant_override("separation", 6)
+		o_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		op3_card.add_child(o_row)
+
+		var o_pill: PanelContainer = PanelContainer.new()
+		o_pill.custom_minimum_size = Vector2(20, 20)
+		o_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		o_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		o_pill.add_theme_stylebox_override("panel", GothicStyle.make_circle_badge_style(op3_bg.lightened(0.08), op3_col, 1))
+		var o_ico: Label = Label.new()
+		o_ico.text = "X" if _engine.relic_recovered else "O"
+		o_ico.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		o_ico.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		o_ico.add_theme_font_size_override("font_size", 9)
+		o_ico.add_theme_color_override("font_color", op3_col)
+		o_pill.add_child(o_ico)
+		o_row.add_child(o_pill)
+
+		var o_lbl: Label = Label.new()
+		o_lbl.text = "EXTRACTION PAD (%d/2)" % mini(2, _engine.extracted_heroes.size()) if _engine.relic_recovered else "RECOVER FALLEN CIPHER"
+		o_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		o_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		o_lbl.add_theme_font_size_override("font_size", 8)
+		o_lbl.add_theme_color_override("font_color", op3_col)
+		o_row.add_child(o_lbl)
+
 
 func _on_log_added(entry: Dictionary) -> void:
 	if _log_vbox == null:
@@ -1799,9 +1953,26 @@ func _on_phase_changed(new_phase: String, _turn: int, banner_text: String) -> vo
 	update_all()
 
 
+func _on_tutorial_unit_moved(_uid: String, _path: Array, is_hero: bool) -> void:
+	if is_hero and _tutorial_coach != null:
+		_tutorial_coach.notify_event("moved")
+
+
+func _on_tutorial_vfx(event: Dictionary) -> void:
+	if _tutorial_coach == null:
+		return
+	var t: String = str(event.get("type", ""))
+	if t in ["bolter_shot", "melee_slash"]:
+		_tutorial_coach.notify_event("attacked")
+	elif t in ["plasma_bolt", "plasma_explosion", "orbital_lance", "aura_pulse", "heal_beam", "psychic_beam", "psychic_pulse", "thermal_vent", "shadow_leap", "bolter_barrage"]:
+		_tutorial_coach.notify_event("skill")
+
+
 func _on_end_turn_pressed() -> void:
 	if _engine == null or _engine.phase != "squad" or _engine.mission_status != "active":
 		return
+	if _tutorial_coach != null:
+		_tutorial_coach.notify_event("end_turn")
 	GothicStyle.play_click_safe(self)
 	var parent_node: Node = get_parent()
 	if parent_node != null and parent_node.has_method("request_end_turn"):

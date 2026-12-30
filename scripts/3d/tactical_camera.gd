@@ -95,6 +95,8 @@ func play_execution_cam(world_pos: Vector3, hold_sec: float = 1.05) -> void:
 		await get_tree().create_timer(hold_sec).timeout
 		if my_serial == _exec_serial and _exec_saved_active:
 			_exec_saved_active = false
+			if cinema_mode:
+				return
 			target_pivot = _exec_saved_pivot
 			target_yaw = _exec_saved_yaw
 			target_pitch = _exec_saved_pitch

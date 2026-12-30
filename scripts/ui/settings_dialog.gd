@@ -17,6 +17,7 @@ var _threat_check: CheckBox
 var _intents_check: CheckBox
 var _shake_check: CheckBox
 var _cutscene_check: CheckBox
+var _tutorial_check: CheckBox
 var _diff_desc_lbl: Label
 var _suppress_signals: bool = false
 
@@ -68,9 +69,9 @@ func _build_ui() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close_btn: Button = Button.new()
-	close_btn.text = "X"
-	close_btn.custom_minimum_size = Vector2(34, 30)
-	GothicStyle.apply_chamfer_button_theme(close_btn, false, true, 12)
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size = Vector2(90, 32)
+	GothicStyle.apply_chamfer_button_theme(close_btn, false, true, 10)
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
@@ -141,11 +142,13 @@ func _build_ui() -> void:
 	_intents_check = _make_toggle("Enemy Intents", "show_intents")
 	_shake_check = _make_toggle("Camera Shake", "camera_shake")
 	_cutscene_check = _make_toggle("Auto-Play Cutscenes", "auto_cutscenes")
+	_tutorial_check = _make_toggle("Interactive Tutorial", "show_tutorial")
 	grid.add_child(_grid_check)
 	grid.add_child(_threat_check)
 	grid.add_child(_intents_check)
 	grid.add_child(_shake_check)
 	grid.add_child(_cutscene_check)
+	grid.add_child(_tutorial_check)
 
 	root.add_child(GothicStyle.make_divider(GothicStyle.ICE_CYAN, 1))
 
@@ -203,6 +206,19 @@ func _make_toggle(label_text: String, setting_key: String) -> CheckBox:
 	cb.add_theme_font_size_override("font_size", 13)
 	cb.add_theme_color_override("font_color", GothicStyle.IVORY)
 	cb.add_theme_color_override("font_hover_color", GothicStyle.GOLD_BRIGHT)
+	cb.add_theme_color_override("font_pressed_color", GothicStyle.ICE_CYAN_BRIGHT)
+	var cbsb: StyleBoxFlat = StyleBoxFlat.new()
+	cbsb.bg_color = Color(0.04, 0.10, 0.14, 0.85)
+	cbsb.border_color = Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.65)
+	cbsb.set_border_width_all(1)
+	cbsb.set_corner_radius_all(3)
+	cbsb.content_margin_left = 8
+	cbsb.content_margin_right = 8
+	cbsb.content_margin_top = 4
+	cbsb.content_margin_bottom = 4
+	cb.add_theme_stylebox_override("normal", cbsb)
+	cb.add_theme_stylebox_override("hover", cbsb)
+	cb.add_theme_stylebox_override("pressed", cbsb)
 	cb.toggled.connect(func(pressed: bool) -> void:
 		if not _suppress_signals:
 			GothicStyle.play_click_safe(self)
@@ -272,6 +288,8 @@ func _sync_from_campaign() -> void:
 	_shake_check.button_pressed = bool(s.get("camera_shake", true))
 	if _cutscene_check != null:
 		_cutscene_check.button_pressed = bool(s.get("auto_cutscenes", true))
+	if _tutorial_check != null:
+		_tutorial_check.button_pressed = bool(s.get("show_tutorial", true))
 	_suppress_signals = false
 
 

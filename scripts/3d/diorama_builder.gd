@@ -24,6 +24,13 @@ var _sandbag_mat: StandardMaterial3D = null
 var _rubble_mat: StandardMaterial3D = null
 var _chitin_mat: StandardMaterial3D = null
 var _obsidian_mat: StandardMaterial3D = null
+var _hazard_mat: StandardMaterial3D = null
+var _crimson_mat: StandardMaterial3D = null
+var _ork_red_mat: StandardMaterial3D = null
+var _marble_mat: StandardMaterial3D = null
+var _glass_amber_mat: StandardMaterial3D = null
+var _warp_glow_mat: StandardMaterial3D = null
+var _bio_glow_mat: StandardMaterial3D = null
 var _crater_tex: Texture2D = null
 var _soft_puff_tex: Texture2D = null
 var _time: float = 0.0
@@ -93,10 +100,10 @@ func _get_biome_palette(biome: String) -> Dictionary:
 				"sky_bottom": Color(0.02, 0.04, 0.05),
 				"fog": Color(0.05, 0.09, 0.10),
 				"key_color": Color(0.84, 0.90, 0.94),
-				"key_energy": 1.55,
+				"key_energy": 1.62,
 				"fill_color": Color(0.36, 0.50, 0.58),
 				"ambient_fill": Color(0.18, 0.22, 0.25),
-				"ambient_energy": 0.72,
+				"ambient_energy": 0.78,
 				"fluid_deep": Color(0.02, 0.14, 0.04, 1.0),
 				"fluid_hot": Color(0.24, 1.0, 0.36, 1.0),
 				"particle_col": Color(0.45, 1.0, 0.52),
@@ -111,10 +118,10 @@ func _get_biome_palette(biome: String) -> Dictionary:
 				"sky_bottom": Color(0.03, 0.04, 0.07),
 				"fog": Color(0.08, 0.08, 0.13),
 				"key_color": Color(1.0, 0.88, 0.66),
-				"key_energy": 1.60,
-				"fill_color": Color(0.42, 0.50, 0.72),
+				"key_energy": 1.72,
+				"fill_color": Color(0.46, 0.56, 0.80),
 				"ambient_fill": Color(0.22, 0.22, 0.28),
-				"ambient_energy": 0.76,
+				"ambient_energy": 0.82,
 				"fluid_deep": Color(0.04, 0.04, 0.08, 1.0),
 				"fluid_hot": Color(0.36, 0.44, 0.72, 1.0),
 				"particle_col": Color(1.0, 0.86, 0.46),
@@ -221,6 +228,44 @@ func build_diorama(map_data: Dictionary, tile_overrides: Dictionary) -> void:
 	_obsidian_mat.metallic = 0.35
 	_obsidian_mat.roughness = 0.28
 
+	_hazard_mat = StandardMaterial3D.new()
+	_hazard_mat.albedo_color = Color(0.76, 0.56, 0.12)
+	_hazard_mat.metallic = 0.28
+	_hazard_mat.roughness = 0.56
+
+	_crimson_mat = StandardMaterial3D.new()
+	_crimson_mat.albedo_color = Color(0.42, 0.08, 0.10)
+	_crimson_mat.roughness = 0.94
+	_crimson_mat.metallic = 0.04
+
+	_ork_red_mat = StandardMaterial3D.new()
+	_ork_red_mat.albedo_color = Color(0.38, 0.11, 0.08)
+	_ork_red_mat.metallic = 0.32
+	_ork_red_mat.roughness = 0.78
+
+	_marble_mat = StandardMaterial3D.new()
+	_marble_mat.albedo_color = Color(0.68, 0.64, 0.56)
+	_marble_mat.metallic = 0.06
+	_marble_mat.roughness = 0.58
+
+	_glass_amber_mat = StandardMaterial3D.new()
+	_glass_amber_mat.albedo_color = Color(1.0, 0.72, 0.28)
+	_glass_amber_mat.emission_enabled = true
+	_glass_amber_mat.emission = Color(1.0, 0.66, 0.20)
+	_glass_amber_mat.emission_energy_multiplier = 1.45
+
+	_warp_glow_mat = StandardMaterial3D.new()
+	_warp_glow_mat.albedo_color = Color(0.94, 0.20, 0.84)
+	_warp_glow_mat.emission_enabled = true
+	_warp_glow_mat.emission = Color(0.96, 0.22, 0.88)
+	_warp_glow_mat.emission_energy_multiplier = 1.85
+
+	_bio_glow_mat = StandardMaterial3D.new()
+	_bio_glow_mat.albedo_color = Color(0.24, 0.96, 0.42)
+	_bio_glow_mat.emission_enabled = true
+	_bio_glow_mat.emission = Color(0.28, 1.0, 0.46)
+	_bio_glow_mat.emission_energy_multiplier = 2.3
+
 	_crater_tex = _load_tex("res://assets/textures/crater_decal.png")
 
 	_setup_environment_and_lights(pal)
@@ -239,7 +284,10 @@ func build_diorama(map_data: Dictionary, tile_overrides: Dictionary) -> void:
 
 	var river_mi: MeshInstance3D = MeshInstance3D.new()
 	var river_pm: PlaneMesh = PlaneMesh.new()
-	river_pm.size = Vector2(float(GameData.MAP_WIDTH) * TILE_SIZE - 1.6, float(GameData.MAP_HEIGHT) * TILE_SIZE - 1.6)
+	if biome == "warp_sanctum":
+		river_pm.size = Vector2(54.0, 44.0)
+	else:
+		river_pm.size = Vector2(float(GameData.MAP_WIDTH) * TILE_SIZE - 1.6, float(GameData.MAP_HEIGHT) * TILE_SIZE - 1.6)
 	river_pm.subdivide_width = 36
 	river_pm.subdivide_depth = 28
 	river_mi.mesh = river_pm
@@ -322,8 +370,9 @@ func build_diorama(map_data: Dictionary, tile_overrides: Dictionary) -> void:
 			if TacticalPathfinder.is_walkable(map_data, tile_overrides, pos):
 				_build_auto_stairs(terrain_root, map_data, tile_overrides, pos, elev, _floor_mat)
 
-			# Subtle deterministic corner micro-debris scatter & grid-breaking decals on open floor tiles
-			if kind == "floor" and rng.randf() < 0.36:
+			# Subtle deterministic corner micro-debris scatter & biome floor accents
+			_add_biome_floor_details(props_root, pos, wp, elev, kind, map_data, tile_overrides, rng)
+			if kind == "floor" and rng.randf() < 0.34:
 				_add_floor_micro_scatter(props_root, wp, rng)
 
 			if kind == "hazard":
@@ -344,11 +393,11 @@ func build_diorama(map_data: Dictionary, tile_overrides: Dictionary) -> void:
 						brazier_count += 1
 					_build_wall_prop(props_root, wp, add_brazier, pal["brazier_col"] as Color, rng)
 				"pillar":
-					var pn: Node3D = _build_pillar_prop(wp, rng)
+					var pn: Node3D = _build_pillar_prop(wp, pos, rng)
 					props_root.add_child(pn)
 					_pillar_nodes[pos] = pn
 				"cover":
-					_build_cover_prop(props_root, wp)
+					_build_cover_prop(props_root, wp, rng)
 				"enemy_base":
 					var bn: Node3D = _build_enemy_base_prop(wp, pal["accent"] as Color)
 					props_root.add_child(bn)
@@ -469,11 +518,37 @@ func _build_plinth() -> void:
 	plinth_root.name = "DioramaPlinth"
 	add_child(plinth_root)
 
+	if _current_biome == "warp_sanctum":
+		# Open floating obsidian-and-gold perimeter ring so the Warp Abyss glows straight through gaps!
+		for cfg: Dictionary in [
+			{"size": Vector3(38.0, 0.24, 0.36), "pos": Vector3(0.0, -2.65, 14.8)},
+			{"size": Vector3(38.0, 0.24, 0.36), "pos": Vector3(0.0, -2.65, -14.8)},
+			{"size": Vector3(0.36, 0.24, 29.9), "pos": Vector3(18.8, -2.65, 0.0)},
+			{"size": Vector3(0.36, 0.24, 29.9), "pos": Vector3(-18.8, -2.65, 0.0)},
+		]:
+			var m_w: MeshInstance3D = MeshInstance3D.new()
+			var bm_w: BoxMesh = BoxMesh.new()
+			bm_w.size = cfg["size"] as Vector3
+			m_w.mesh = bm_w
+			m_w.material_override = _gold_mat
+			m_w.position = cfg["pos"] as Vector3
+			m_w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			plinth_root.add_child(m_w)
+		return
+
+	var body_mat: Material = _plinth_mat
+	var trim_mat: Material = _gold_mat
+	if _current_biome == "gothic_basilica":
+		body_mat = _marble_mat
+	elif _current_biome == "hive_catacombs":
+		body_mat = _bridge_deck_mat
+		trim_mat = _hazard_mat
+
 	var main_box: MeshInstance3D = MeshInstance3D.new()
 	var mb: BoxMesh = BoxMesh.new()
 	mb.size = Vector3(36.8, 2.8, 28.8)
 	main_box.mesh = mb
-	main_box.material_override = _plinth_mat
+	main_box.material_override = body_mat
 	main_box.position = Vector3(0.0, -2.55, 0.0)
 	plinth_root.add_child(main_box)
 
@@ -482,7 +557,7 @@ func _build_plinth() -> void:
 	sb.size = Vector3(38.2, 0.9, 30.2)
 	step_box.mesh = sb
 	var dark_stone: StandardMaterial3D = StandardMaterial3D.new()
-	dark_stone.albedo_color = Color(0.08, 0.09, 0.11)
+	dark_stone.albedo_color = Color(0.24, 0.22, 0.20) if _current_biome == "gothic_basilica" else Color(0.08, 0.09, 0.11)
 	dark_stone.roughness = 0.84
 	step_box.material_override = dark_stone
 	step_box.position = Vector3(0.0, -3.55, 0.0)
@@ -499,9 +574,20 @@ func _build_plinth() -> void:
 		var bm: BoxMesh = BoxMesh.new()
 		bm.size = cfg["size"] as Vector3
 		m.mesh = bm
-		m.material_override = _gold_mat
+		m.material_override = trim_mat
 		m.position = cfg["pos"] as Vector3
 		plinth_root.add_child(m)
+
+	if _current_biome == "hive_catacombs":
+		for sx: float in [-18.3, 18.3]:
+			for sz: float in [-14.3, 14.3]:
+				var st: MeshInstance3D = MeshInstance3D.new()
+				var stm: BoxMesh = BoxMesh.new()
+				stm.size = Vector3(0.95, 2.9, 0.95)
+				st.mesh = stm
+				st.material_override = _iron_mat
+				st.position = Vector3(sx, -2.4, sz)
+				plinth_root.add_child(st)
 
 
 func _build_distant_ruins_backdrop(pal: Dictionary) -> void:
@@ -525,74 +611,106 @@ func _build_distant_ruins_backdrop(pal: Dictionary) -> void:
 	skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bg_root.add_child(skirt)
 
-	# Low outer ruined gothic masonry buttress walls melting into volumetric mist
-	var outer_wall_mat: Material = _wall_mat.duplicate() if _wall_mat != null else StandardMaterial3D.new()
-	if outer_wall_mat is StandardMaterial3D:
-		(outer_wall_mat as StandardMaterial3D).albedo_color = Color(0.50, 0.46, 0.44, 1.0)
-	var buttress_coords: Array[Dictionary] = [
-		{"pos": Vector3(-23.0, -0.8, -12.0), "size": Vector3(2.8, 3.0, 8.5)},
-		{"pos": Vector3(23.0, -0.7, -10.5), "size": Vector3(2.8, 3.4, 9.0)},
-		{"pos": Vector3(-22.0, -0.9, 11.5), "size": Vector3(3.0, 2.8, 7.5)},
-		{"pos": Vector3(22.0, -0.9, 11.5), "size": Vector3(3.0, 3.0, 7.5)},
-		{"pos": Vector3(-11.0, -0.7, -19.2), "size": Vector3(9.5, 3.6, 2.8)},
-		{"pos": Vector3(11.0, -0.8, -19.2), "size": Vector3(9.0, 3.2, 2.8)},
-		{"pos": Vector3(0.0, -0.6, -20.2), "size": Vector3(7.0, 4.2, 3.2)}
-	]
-	for bcfg: Dictionary in buttress_coords:
-		var bw: MeshInstance3D = MeshInstance3D.new()
-		var bbm: BoxMesh = BoxMesh.new()
-		bbm.size = bcfg["size"] as Vector3
-		bw.mesh = bbm
-		bw.material_override = outer_wall_mat
-		bw.position = bcfg["pos"] as Vector3
-		bw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		bg_root.add_child(bw)
-
-	# Horizon mist deck beneath the floating diorama plinth
+	# Horizon mist deck beneath the diorama plinth (no floating boxy buttresses outside the walls)
 	var mist_plane: MeshInstance3D = MeshInstance3D.new()
 	var mp: PlaneMesh = PlaneMesh.new()
-	mp.size = Vector2(180.0, 180.0)
+	mp.size = Vector2(220.0, 220.0)
 	mist_plane.mesh = mp
 	var mmat: StandardMaterial3D = StandardMaterial3D.new()
-	mmat.albedo_color = Color(fc.r * 0.9, fc.g * 0.9, fc.b * 0.9, 1.0)
+	mmat.albedo_color = Color(fc.r * 0.92, fc.g * 0.92, fc.b * 0.94, 1.0)
 	mmat.roughness = 1.0
 	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mist_plane.material_override = mmat
-	mist_plane.position = Vector3(0.0, -10.5, 0.0)
+	mist_plane.position = Vector3(0.0, -8.5, 0.0)
 	mist_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bg_root.add_child(mist_plane)
 
-	# Tapered atmospheric silhouette gothic spires blending softly into horizon fog
+	# Biome-themed horizon landmarks melting softly into fog
 	var spire_mat: StandardMaterial3D = StandardMaterial3D.new()
-	spire_mat.albedo_color = Color(fc.r * 0.68, fc.g * 0.68, fc.b * 0.72, 1.0)
+	spire_mat.albedo_color = Color(fc.r * 0.92, fc.g * 0.90, fc.b * 0.94, 0.56)
+	spire_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	spire_mat.roughness = 1.0
 	spire_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 777
-	for i: int in range(18):
-		var ang: float = (TAU / 18.0) * float(i) + rng.randf_range(-0.10, 0.10)
-		var dist: float = rng.randf_range(38.0, 54.0)
-		var h: float = rng.randf_range(12.0, 26.0)
-		var w: float = rng.randf_range(2.6, 5.2)
-		var tower: MeshInstance3D = MeshInstance3D.new()
-		var bm: CylinderMesh = CylinderMesh.new()
-		bm.top_radius = w * 0.36
-		bm.bottom_radius = w * 0.62
-		bm.height = h
-		bm.radial_segments = 4
-		tower.mesh = bm
-		tower.material_override = spire_mat
-		tower.position = Vector3(cos(ang) * dist, -10.5 + h * 0.5, sin(ang) * dist)
-		tower.rotation.y = ang + 0.785
-		tower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		bg_root.add_child(tower)
-		if rng.randf() < 0.72:
+	rng.seed = 777 + int(_current_biome.hash())
+	var segs: int = 4
+	if _current_biome == "ashen_landing":
+		# Volcanic basalt peaks & distant Ork smokestacks
+		for i: int in range(16):
+			var ang: float = (TAU / 16.0) * float(i) + rng.randf_range(-0.12, 0.12)
+			var dist: float = rng.randf_range(34.0, 50.0)
+			var peak: MeshInstance3D = MeshInstance3D.new()
+			var pm_v: CylinderMesh = CylinderMesh.new()
+			pm_v.top_radius = rng.randf_range(0.6, 2.2)
+			pm_v.bottom_radius = rng.randf_range(4.8, 9.0)
+			pm_v.height = rng.randf_range(12.0, 28.0)
+			pm_v.radial_segments = 6
+			peak.mesh = pm_v
+			peak.material_override = spire_mat
+			peak.position = Vector3(cos(ang) * dist, -10.0 + pm_v.height * 0.5, sin(ang) * dist)
+			peak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bg_root.add_child(peak)
+	elif _current_biome == "hive_catacombs":
+		# Towering subterranean Hive mega-columns
+		for i: int in range(14):
+			var ang_h: float = (TAU / 14.0) * float(i)
+			var dist_h: float = rng.randf_range(30.0, 44.0)
+			var col_h: MeshInstance3D = MeshInstance3D.new()
+			var chm: CylinderMesh = CylinderMesh.new()
+			chm.top_radius = rng.randf_range(1.6, 2.8)
+			chm.bottom_radius = chm.top_radius * 1.18
+			chm.height = 46.0
+			chm.radial_segments = 8
+			col_h.mesh = chm
+			col_h.material_override = spire_mat
+			col_h.position = Vector3(cos(ang_h) * dist_h, 12.0, sin(ang_h) * dist_h)
+			col_h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bg_root.add_child(col_h)
+	elif _current_biome == "warp_sanctum":
+		# Tilted floating obsidian monoliths & bobbing asteroid shards in the Warp storm!
+		for i: int in range(16):
+			var ang_w: float = (TAU / 16.0) * float(i) + rng.randf_range(-0.10, 0.10)
+			var dist_w: float = rng.randf_range(26.0, 46.0)
+			var shard: MeshInstance3D = MeshInstance3D.new()
+			var swm: CylinderMesh = CylinderMesh.new()
+			swm.top_radius = rng.randf_range(0.4, 1.4)
+			swm.bottom_radius = rng.randf_range(1.2, 2.8)
+			swm.height = rng.randf_range(8.0, 22.0)
+			swm.radial_segments = 5
+			shard.mesh = swm
+			shard.material_override = _obsidian_mat
+			var base_y: float = rng.randf_range(-3.0, 9.0)
+			shard.position = Vector3(cos(ang_w) * dist_w, base_y, sin(ang_w) * dist_w)
+			shard.rotation_degrees = Vector3(rng.randf_range(-18, 18), rng.randf_range(0, 180), rng.randf_range(-18, 18))
+			shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bg_root.add_child(shard)
+			if i % 2 == 0:
+				_bob_nodes.append({"node": shard, "base_y": base_y, "phase": rng.randf_range(0.0, TAU)})
+	else:
+		# Gothic Basilica towering bell spires
+		for i: int in range(18):
+			var ang: float = (TAU / 18.0) * float(i) + rng.randf_range(-0.10, 0.10)
+			var dist: float = rng.randf_range(38.0, 54.0)
+			var h: float = rng.randf_range(14.0, 28.0)
+			var w: float = rng.randf_range(2.6, 5.2)
+			var tower: MeshInstance3D = MeshInstance3D.new()
+			var bm: CylinderMesh = CylinderMesh.new()
+			bm.top_radius = w * 0.36
+			bm.bottom_radius = w * 0.62
+			bm.height = h
+			bm.radial_segments = segs
+			tower.mesh = bm
+			tower.material_override = spire_mat
+			tower.position = Vector3(cos(ang) * dist, -10.5 + h * 0.5, sin(ang) * dist)
+			tower.rotation.y = ang + 0.785
+			tower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bg_root.add_child(tower)
 			var tip: MeshInstance3D = MeshInstance3D.new()
 			var cm: CylinderMesh = CylinderMesh.new()
 			cm.top_radius = 0.06
 			cm.bottom_radius = w * 0.36
-			cm.height = rng.randf_range(6.0, 12.0)
-			cm.radial_segments = 4
+			cm.height = rng.randf_range(7.0, 14.0)
+			cm.radial_segments = segs
 			tip.mesh = cm
 			tip.material_override = spire_mat
 			tip.position = Vector3(tower.position.x, tower.position.y + h * 0.5 + cm.height * 0.5, tower.position.z)
@@ -665,31 +783,71 @@ func _build_bridge_tile(parent: Node3D, pos: Vector2i, elev: int) -> void:
 	var root: Node3D = Node3D.new()
 	root.position = wp
 
-	# Textured catacomb_steel riveted deck plate (NO bright yellow Lego ticks!)
+	if _current_biome == "warp_sanctum":
+		# Floating runic obsidian slab + magenta rune side-trim + hovering pylon crystal (no steel piers!)
+		var slab_w: MeshInstance3D = MeshInstance3D.new()
+		var swm: BoxMesh = BoxMesh.new()
+		swm.size = Vector3(TILE_SIZE * 0.96, 0.24, TILE_SIZE * 0.96)
+		slab_w.mesh = swm
+		slab_w.material_override = _obsidian_mat
+		slab_w.position = Vector3(0.0, -0.12, 0.0)
+		root.add_child(slab_w)
+		for sz: float in [-0.96, 0.96]:
+			var rune_strip: MeshInstance3D = MeshInstance3D.new()
+			var rsm: BoxMesh = BoxMesh.new()
+			rsm.size = Vector3(TILE_SIZE * 0.94, 0.08, 0.09)
+			rune_strip.mesh = rsm
+			rune_strip.material_override = _warp_glow_mat
+			rune_strip.position = Vector3(0.0, -0.02, sz)
+			rune_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(rune_strip)
+		var pylon: MeshInstance3D = MeshInstance3D.new()
+		var pym_w: CylinderMesh = CylinderMesh.new()
+		pym_w.top_radius = 0.24
+		pym_w.bottom_radius = 0.04
+		pym_w.height = 0.65
+		pym_w.radial_segments = 4
+		pylon.mesh = pym_w
+		pylon.material_override = _gold_mat
+		pylon.position = Vector3(0.0, -0.56, 0.0)
+		pylon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(pylon)
+		parent.add_child(root)
+		return
+
+	var deck_mat: Material = _bridge_deck_mat
+	var rail_mat: Material = _iron_mat
+	var trim_mat: Material = _iron_mat
+	if _current_biome == "gothic_basilica":
+		deck_mat = _marble_mat
+		rail_mat = _marble_mat
+		trim_mat = _gold_mat
+	elif _current_biome == "hive_catacombs":
+		trim_mat = _hazard_mat
+
 	var deck: MeshInstance3D = MeshInstance3D.new()
 	var dm: BoxMesh = BoxMesh.new()
 	dm.size = Vector3(TILE_SIZE * 0.99, 0.22, TILE_SIZE * 0.99)
 	deck.mesh = dm
-	deck.material_override = _bridge_deck_mat
+	deck.material_override = deck_mat
 	deck.position = Vector3(0.0, -0.11, 0.0)
 	deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(deck)
 
-	# Heavy dark-iron cross-beams and low riveted truss side railings
 	for sz: float in [-0.92, 0.92]:
 		var curb: MeshInstance3D = MeshInstance3D.new()
 		var cm: BoxMesh = BoxMesh.new()
-		cm.size = Vector3(TILE_SIZE * 0.98, 0.16, 0.11)
+		cm.size = Vector3(TILE_SIZE * 0.98, 0.16, 0.12)
 		curb.mesh = cm
-		curb.material_override = _iron_mat
+		curb.material_override = trim_mat
 		curb.position = Vector3(0.0, 0.08, sz)
 		root.add_child(curb)
 
 		var top_rail: MeshInstance3D = MeshInstance3D.new()
 		var trm: BoxMesh = BoxMesh.new()
-		trm.size = Vector3(TILE_SIZE * 0.98, 0.06, 0.07)
+		trm.size = Vector3(TILE_SIZE * 0.98, 0.07, 0.08)
 		top_rail.mesh = trm
-		top_rail.material_override = _iron_mat
+		top_rail.material_override = rail_mat
 		top_rail.position = Vector3(0.0, 0.36, sz)
 		top_rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(top_rail)
@@ -697,30 +855,28 @@ func _build_bridge_tile(parent: Node3D, pos: Vector2i, elev: int) -> void:
 		for px: float in [-0.82, 0.0, 0.82]:
 			var post: MeshInstance3D = MeshInstance3D.new()
 			var pm: BoxMesh = BoxMesh.new()
-			pm.size = Vector3(0.09, 0.36, 0.09)
+			pm.size = Vector3(0.10, 0.36, 0.10)
 			post.mesh = pm
-			post.material_override = _iron_mat
+			post.material_override = rail_mat
 			post.position = Vector3(px, 0.18, sz)
 			post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(post)
 
-		# Diagonal girder brace underneath
 		var girder: MeshInstance3D = MeshInstance3D.new()
 		var gm: BoxMesh = BoxMesh.new()
 		gm.size = Vector3(TILE_SIZE * 0.98, 0.24, 0.14)
 		girder.mesh = gm
-		girder.material_override = _iron_mat
+		girder.material_override = rail_mat
 		girder.position = Vector3(0.0, -0.32, sz * 0.85)
 		root.add_child(girder)
 
-		# Vertical support columns descending into the chasm fluid
 		var pier_h: float = maxf(0.5, wp.y - (CHASM_FLUID_Y - 0.5))
 		for lx: float in [-0.72, 0.72]:
 			var pier: MeshInstance3D = MeshInstance3D.new()
 			var pym: BoxMesh = BoxMesh.new()
 			pym.size = Vector3(0.20, pier_h, 0.20)
 			pier.mesh = pym
-			pier.material_override = _plinth_mat
+			pier.material_override = _marble_mat if _current_biome == "gothic_basilica" else _plinth_mat
 			pier.position = Vector3(lx, -0.22 - pier_h * 0.5, sz * 0.78)
 			root.add_child(pier)
 
@@ -885,17 +1041,118 @@ func _add_floor_micro_scatter(parent: Node3D, wp: Vector3, rng: RandomNumberGene
 		parent.add_child(chip)
 
 
+func _add_biome_floor_details(parent: Node3D, pos: Vector2i, wp: Vector3, elev: int, kind: String, map_data: Dictionary, tile_overrides: Dictionary, rng: RandomNumberGenerator) -> void:
+	if _current_biome == "gothic_basilica":
+		# Royal crimson & gold nave carpet runner down central aisle
+		if (pos.y == 6 or pos.y == 7) and pos.x >= 3 and pos.x <= 12 and (kind == "floor" or kind == "drop_zone" or kind == "enemy_spawn" or kind == "cover"):
+			var carpet: MeshInstance3D = MeshInstance3D.new()
+			var cpm: PlaneMesh = PlaneMesh.new()
+			cpm.size = Vector2(TILE_SIZE * 1.005, TILE_SIZE * 0.78)
+			carpet.mesh = cpm
+			carpet.material_override = _crimson_mat
+			var cz_off: float = 0.22 if pos.y == 6 else -0.22
+			carpet.position = wp + Vector3(0.0, 0.020, cz_off)
+			carpet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(carpet)
+			var border: MeshInstance3D = MeshInstance3D.new()
+			var brm: BoxMesh = BoxMesh.new()
+			brm.size = Vector3(TILE_SIZE * 1.005, 0.024, 0.09)
+			border.mesh = brm
+			border.material_override = _gold_mat
+			border.position = wp + Vector3(0.0, 0.012, -0.56 if pos.y == 6 else 0.56)
+			border.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(border)
+	elif _current_biome == "hive_catacombs":
+		# Creeping Tyranid chitin biofilm stains inside northeast brood nest (flush organic decals)
+		if pos.x >= 11 and pos.y <= 7 and kind == "floor" and rng.randf() < 0.72:
+			var bio: MeshInstance3D = MeshInstance3D.new()
+			var bpm: PlaneMesh = PlaneMesh.new()
+			var bsz: float = rng.randf_range(1.45, 2.25)
+			bpm.size = Vector2(bsz, bsz * rng.randf_range(0.76, 1.18))
+			bio.mesh = bpm
+			var bmat: StandardMaterial3D = StandardMaterial3D.new()
+			bmat.albedo_texture = _soft_puff_tex
+			bmat.albedo_color = Color(0.24, 0.11, 0.34, 0.72)
+			bmat.roughness = 0.28
+			bmat.metallic = 0.12
+			bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			bmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			bio.material_override = bmat
+			bio.position = wp + Vector3(rng.randf_range(-0.22, 0.22), 0.016, rng.randf_range(-0.22, 0.22))
+			bio.rotation_degrees = Vector3(0.0, rng.randf_range(0.0, 180.0), 0.0)
+			bio.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(bio)
+		# Yellow industrial hazard caution strip along chasm drop-offs
+		for d: Vector2i in TacticalPathfinder.DIRS_4:
+			if TacticalPathfinder.get_tile_kind(map_data, tile_overrides, pos + d) == "chasm":
+				var strip: MeshInstance3D = MeshInstance3D.new()
+				var stm: BoxMesh = BoxMesh.new()
+				stm.size = Vector3(0.14 if d.x != 0 else TILE_SIZE * 0.94, 0.026, TILE_SIZE * 0.94 if d.x != 0 else 0.14)
+				strip.mesh = stm
+				strip.material_override = _hazard_mat
+				strip.position = wp + Vector3(float(d.x) * 0.91, 0.013, float(d.y) * 0.91)
+				strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				parent.add_child(strip)
+	elif _current_biome == "warp_sanctum":
+		if elev == 2 and (kind == "floor" or kind == "boss_spawn") and pos.x == 15 and pos.y == 6:
+			var ring: MeshInstance3D = MeshInstance3D.new()
+			var rm_w: TorusMesh = TorusMesh.new()
+			rm_w.inner_radius = 1.65
+			rm_w.outer_radius = 1.82
+			ring.mesh = rm_w
+			ring.material_override = _gold_mat
+			ring.position = wp + Vector3(0.0, 0.03, 0.0)
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(ring)
+		elif elev >= 1 and rng.randf() < 0.24:
+			var vein: MeshInstance3D = MeshInstance3D.new()
+			var vm: BoxMesh = BoxMesh.new()
+			vm.size = Vector3(rng.randf_range(0.6, 1.3), 0.024, 0.07)
+			vein.mesh = vm
+			vein.material_override = _warp_glow_mat
+			vein.position = wp + Vector3(rng.randf_range(-0.3, 0.3), 0.012, rng.randf_range(-0.3, 0.3))
+			vein.rotation_degrees = Vector3(0.0, rng.randf_range(0, 180), 0.0)
+			vein.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(vein)
+
+
 func _build_wall_prop(parent: Node3D, wp: Vector3, add_brazier: bool, fire_col: Color, rng: RandomNumberGenerator) -> void:
 	var node: Node3D = Node3D.new()
 	node.position = wp
 	var wall_h: float = 2.28 + rng.randf_range(-0.08, 0.14)
 
-	# Heavy stone footing
+	if _current_biome == "warp_sanctum":
+		# Floating jagged obsidian monolith shard split by glowing magenta warp crack!
+		var shard: MeshInstance3D = MeshInstance3D.new()
+		var sm: CylinderMesh = CylinderMesh.new()
+		sm.top_radius = 0.28
+		sm.bottom_radius = 0.72
+		sm.height = 3.25
+		sm.radial_segments = 5
+		shard.mesh = sm
+		shard.material_override = _obsidian_mat
+		shard.position = Vector3(0.0, 1.75, 0.0)
+		shard.rotation_degrees = Vector3(rng.randf_range(-8, 8), rng.randf_range(0, 180), rng.randf_range(-8, 8))
+		node.add_child(shard)
+		var halo: MeshInstance3D = MeshInstance3D.new()
+		var hm: TorusMesh = TorusMesh.new()
+		hm.inner_radius = 0.72
+		hm.outer_radius = 0.80
+		halo.mesh = hm
+		halo.material_override = _warp_glow_mat
+		halo.position = Vector3(0.0, 1.65, 0.0)
+		halo.rotation_degrees = Vector3(22.0, rng.randf_range(0, 90), -18.0)
+		node.add_child(halo)
+		_bob_nodes.append({"node": shard, "base_y": 1.75, "phase": rng.randf_range(0.0, TAU)})
+		parent.add_child(node)
+		return
+
+	# Heavy footing
 	var foot: MeshInstance3D = MeshInstance3D.new()
 	var fm_b: BoxMesh = BoxMesh.new()
 	fm_b.size = Vector3(TILE_SIZE * 1.01, 0.36, TILE_SIZE * 1.01)
 	foot.mesh = fm_b
-	foot.material_override = _plinth_mat
+	foot.material_override = _marble_mat if _current_biome == "gothic_basilica" else _plinth_mat
 	foot.position = Vector3(0, 0.18, 0)
 	node.add_child(foot)
 
@@ -903,41 +1160,102 @@ func _build_wall_prop(parent: Node3D, wp: Vector3, add_brazier: bool, fire_col: 
 	var bm: BoxMesh = BoxMesh.new()
 	bm.size = Vector3(TILE_SIZE * 0.99, wall_h, TILE_SIZE * 0.99)
 	body.mesh = bm
-	body.material_override = _wall_mat
+	body.material_override = _bridge_deck_mat if _current_biome == "hive_catacombs" else (_marble_mat if _current_biome == "gothic_basilica" else _wall_mat)
 	body.position = Vector3(0, wall_h * 0.5, 0)
 	node.add_child(body)
 
-	# Gothic iron cornice band below parapet
-	var band: MeshInstance3D = MeshInstance3D.new()
-	var bd_m: BoxMesh = BoxMesh.new()
-	bd_m.size = Vector3(TILE_SIZE * 1.02, 0.12, TILE_SIZE * 1.02)
-	band.mesh = bd_m
-	band.material_override = _iron_mat
-	band.position = Vector3(0, wall_h - 0.04, 0)
-	node.add_child(band)
-
-	# Vertical gothic pilaster ribs
-	for px: float in [-0.72, 0.72]:
-		for pz: float in [-0.99, 0.99]:
-			var rib: MeshInstance3D = MeshInstance3D.new()
-			var rm: BoxMesh = BoxMesh.new()
-			rm.size = Vector3(0.20, wall_h - 0.18, 0.10)
-			rib.mesh = rm
-			rib.material_override = _plinth_mat
-			rib.position = Vector3(px, (wall_h - 0.18) * 0.5 + 0.12, pz)
-			rib.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.add_child(rib)
-
-	# Crenellated merlons
-	for cx: float in [-0.64, 0.64]:
-		for cz: float in [-0.64, 0.64]:
-			var merlon: MeshInstance3D = MeshInstance3D.new()
-			var mm: BoxMesh = BoxMesh.new()
-			mm.size = Vector3(0.54, 0.46, 0.54)
-			merlon.mesh = mm
-			merlon.material_override = _wall_mat
-			merlon.position = Vector3(cx, wall_h + 0.25, cz)
-			node.add_child(merlon)
+	if _current_biome == "hive_catacombs":
+		# Industrial steel bulkhead: hazard stripe band + vertical promethium conduit pipes!
+		var hz_band: MeshInstance3D = MeshInstance3D.new()
+		var hbm: BoxMesh = BoxMesh.new()
+		hbm.size = Vector3(TILE_SIZE * 1.02, 0.24, TILE_SIZE * 1.02)
+		hz_band.mesh = hbm
+		hz_band.material_override = _hazard_mat
+		hz_band.position = Vector3(0, 0.62, 0)
+		node.add_child(hz_band)
+		for px: float in [-0.62, 0.0, 0.62]:
+			var pipe: MeshInstance3D = MeshInstance3D.new()
+			var pm_p: CylinderMesh = CylinderMesh.new()
+			pm_p.top_radius = 0.10
+			pm_p.bottom_radius = 0.10
+			pm_p.height = wall_h + 0.16
+			pm_p.radial_segments = 8
+			pipe.mesh = pm_p
+			pipe.material_override = _iron_mat
+			pipe.position = Vector3(px, wall_h * 0.5 + 0.08, 0.98)
+			node.add_child(pipe)
+	elif _current_biome == "gothic_basilica":
+		# Cathedral masonry wall with glowing amber stained-glass lancet windows & gold cornice
+		var band_g: MeshInstance3D = MeshInstance3D.new()
+		var bgm: BoxMesh = BoxMesh.new()
+		bgm.size = Vector3(TILE_SIZE * 1.03, 0.14, TILE_SIZE * 1.03)
+		band_g.mesh = bgm
+		band_g.material_override = _gold_mat
+		band_g.position = Vector3(0, wall_h - 0.04, 0)
+		node.add_child(band_g)
+		for side_z: float in [-0.99, 0.99]:
+			var glass: MeshInstance3D = MeshInstance3D.new()
+			var glm: BoxMesh = BoxMesh.new()
+			glm.size = Vector3(0.46, 1.28, 0.06)
+			glass.mesh = glm
+			glass.material_override = _glass_amber_mat
+			glass.position = Vector3(0.0, 1.28, side_z)
+			glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(glass)
+		for cx: float in [-0.64, 0.64]:
+			var merlon_g: MeshInstance3D = MeshInstance3D.new()
+			var mgm: BoxMesh = BoxMesh.new()
+			mgm.size = Vector3(0.48, 0.42, 0.56)
+			merlon_g.mesh = mgm
+			merlon_g.material_override = _marble_mat
+			merlon_g.position = Vector3(cx, wall_h + 0.22, 0.0)
+			node.add_child(merlon_g)
+			var cap_g: MeshInstance3D = MeshInstance3D.new()
+			var cgm: BoxMesh = BoxMesh.new()
+			cgm.size = Vector3(0.56, 0.09, 0.64)
+			cap_g.mesh = cgm
+			cap_g.material_override = _gold_mat
+			cap_g.position = Vector3(cx, wall_h + 0.46, 0.0)
+			node.add_child(cap_g)
+	else:
+		# Ashen Landing: Gothic basalt battlements + bolted red Ork scrap plates + rampart spikes
+		var band: MeshInstance3D = MeshInstance3D.new()
+		var bd_m: BoxMesh = BoxMesh.new()
+		bd_m.size = Vector3(TILE_SIZE * 1.02, 0.12, TILE_SIZE * 1.02)
+		band.mesh = bd_m
+		band.material_override = _iron_mat
+		band.position = Vector3(0, wall_h - 0.04, 0)
+		node.add_child(band)
+		for px: float in [-0.72, 0.72]:
+			for pz: float in [-0.99, 0.99]:
+				var rib: MeshInstance3D = MeshInstance3D.new()
+				var rm: BoxMesh = BoxMesh.new()
+				rm.size = Vector3(0.20, wall_h - 0.18, 0.10)
+				rib.mesh = rm
+				rib.material_override = _ork_red_mat if rng.randf() < 0.45 else _plinth_mat
+				rib.position = Vector3(px, (wall_h - 0.18) * 0.5 + 0.12, pz)
+				rib.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				node.add_child(rib)
+		for cx: float in [-0.64, 0.64]:
+			for cz: float in [-0.64, 0.64]:
+				var merlon: MeshInstance3D = MeshInstance3D.new()
+				var mm: BoxMesh = BoxMesh.new()
+				mm.size = Vector3(0.54, 0.46, 0.54)
+				merlon.mesh = mm
+				merlon.material_override = _wall_mat
+				merlon.position = Vector3(cx, wall_h + 0.25, cz)
+				node.add_child(merlon)
+				if rng.randf() < 0.35:
+					var sp: MeshInstance3D = MeshInstance3D.new()
+					var spm: CylinderMesh = CylinderMesh.new()
+					spm.top_radius = 0.02
+					spm.bottom_radius = 0.08
+					spm.height = 0.42
+					spm.radial_segments = 5
+					sp.mesh = spm
+					sp.material_override = _iron_mat
+					sp.position = Vector3(cx, wall_h + 0.68, cz)
+					node.add_child(sp)
 
 	if add_brazier:
 		var stand: MeshInstance3D = MeshInstance3D.new()
@@ -1015,17 +1333,114 @@ func _build_wall_prop(parent: Node3D, wp: Vector3, add_brazier: bool, fire_col: 
 	parent.add_child(node)
 
 
-func _build_pillar_prop(wp: Vector3, rng: RandomNumberGenerator) -> Node3D:
+func _build_pillar_prop(wp: Vector3, pos: Vector2i, rng: RandomNumberGenerator) -> Node3D:
 	var node: Node3D = Node3D.new()
 	node.position = wp
-	var broken: bool = rng.randf() < 0.22
-	var shaft_h: float = 1.95 if broken else 2.55
+
+	if _current_biome == "hive_catacombs":
+		if pos.x >= 11 and pos.y <= 7:
+			# Tyranid chitin bio-spire with glowing emerald spore bulbs inside NE nest!
+			var base_t: MeshInstance3D = MeshInstance3D.new()
+			var btm_t: CylinderMesh = CylinderMesh.new()
+			btm_t.top_radius = 0.44
+			btm_t.bottom_radius = 0.66
+			btm_t.height = 0.36
+			btm_t.radial_segments = 7
+			base_t.mesh = btm_t
+			base_t.material_override = _chitin_mat
+			base_t.position = Vector3(0, 0.18, 0)
+			node.add_child(base_t)
+			var spire_t: MeshInstance3D = MeshInstance3D.new()
+			var sm_t: CylinderMesh = CylinderMesh.new()
+			sm_t.top_radius = 0.12
+			sm_t.bottom_radius = 0.38
+			sm_t.height = 2.45
+			sm_t.radial_segments = 7
+			spire_t.mesh = sm_t
+			spire_t.material_override = _chitin_mat
+			spire_t.position = Vector3(0, 1.50, 0)
+			node.add_child(spire_t)
+			var bulb: MeshInstance3D = MeshInstance3D.new()
+			var blm: SphereMesh = SphereMesh.new()
+			blm.radius = 0.22
+			blm.height = 0.44
+			bulb.mesh = blm
+			bulb.material_override = _bio_glow_mat
+			bulb.position = Vector3(0.24, 1.45, 0.14)
+			node.add_child(bulb)
+			return node
+		else:
+			# Industrial clustered refinery pipe stanchion
+			var foot_i: MeshInstance3D = MeshInstance3D.new()
+			var fim: BoxMesh = BoxMesh.new()
+			fim.size = Vector3(1.20, 0.24, 1.20)
+			foot_i.mesh = fim
+			foot_i.material_override = _hazard_mat
+			foot_i.position = Vector3(0, 0.12, 0)
+			node.add_child(foot_i)
+			for ox: float in [-0.24, 0.24]:
+				for oz: float in [-0.24, 0.24]:
+					var p_c: MeshInstance3D = MeshInstance3D.new()
+					var pcm: CylinderMesh = CylinderMesh.new()
+					pcm.top_radius = 0.15
+					pcm.bottom_radius = 0.15
+					pcm.height = 2.60
+					pcm.radial_segments = 8
+					p_c.mesh = pcm
+					p_c.material_override = _bridge_deck_mat
+					p_c.position = Vector3(ox, 1.42, oz)
+					node.add_child(p_c)
+			var collar: MeshInstance3D = MeshInstance3D.new()
+			var clm: BoxMesh = BoxMesh.new()
+			clm.size = Vector3(1.06, 0.18, 1.06)
+			collar.mesh = clm
+			collar.material_override = _iron_mat
+			collar.position = Vector3(0, 1.55, 0)
+			node.add_child(collar)
+			return node
+
+	if _current_biome == "warp_sanctum":
+		# Obsidian rune obelisk + magenta channel + hovering gold diamond capstone
+		var ob: MeshInstance3D = MeshInstance3D.new()
+		var obm: CylinderMesh = CylinderMesh.new()
+		obm.top_radius = 0.22
+		obm.bottom_radius = 0.56
+		obm.height = 2.65
+		obm.radial_segments = 4
+		ob.mesh = obm
+		ob.material_override = _obsidian_mat
+		ob.position = Vector3(0, 1.325, 0)
+		ob.rotation_degrees = Vector3(0, 45, 0)
+		node.add_child(ob)
+		var rune: MeshInstance3D = MeshInstance3D.new()
+		var rnm: BoxMesh = BoxMesh.new()
+		rnm.size = Vector3(0.08, 1.75, 0.62)
+		rune.mesh = rnm
+		rune.material_override = _warp_glow_mat
+		rune.position = Vector3(0, 1.35, 0)
+		node.add_child(rune)
+		var cap_w: MeshInstance3D = MeshInstance3D.new()
+		var cwm: CylinderMesh = CylinderMesh.new()
+		cwm.top_radius = 0.02
+		cwm.bottom_radius = 0.28
+		cwm.height = 0.54
+		cwm.radial_segments = 4
+		cap_w.mesh = cwm
+		cap_w.material_override = _gold_mat
+		cap_w.position = Vector3(0, 3.05, 0)
+		node.add_child(cap_w)
+		_bob_nodes.append({"node": cap_w, "base_y": 3.05, "phase": rng.randf_range(0.0, TAU)})
+		return node
+
+	var broken: bool = rng.randf() < 0.24
+	var shaft_h: float = 1.95 if broken else 2.65
+	var p_mat: Material = _marble_mat if _current_biome == "gothic_basilica" else _wall_mat
 
 	var base: MeshInstance3D = MeshInstance3D.new()
 	var bm: BoxMesh = BoxMesh.new()
 	bm.size = Vector3(1.28, 0.34, 1.28)
 	base.mesh = bm
-	base.material_override = _wall_mat
+	base.material_override = p_mat
 	base.position = Vector3(0, 0.17, 0)
 	node.add_child(base)
 
@@ -1033,7 +1448,7 @@ func _build_pillar_prop(wp: Vector3, rng: RandomNumberGenerator) -> Node3D:
 	var btm: BoxMesh = BoxMesh.new()
 	btm.size = Vector3(1.10, 0.10, 1.10)
 	base_trim.mesh = btm
-	base_trim.material_override = _iron_mat
+	base_trim.material_override = _gold_mat if _current_biome == "gothic_basilica" else _iron_mat
 	base_trim.position = Vector3(0, 0.38, 0)
 	node.add_child(base_trim)
 
@@ -1042,28 +1457,27 @@ func _build_pillar_prop(wp: Vector3, rng: RandomNumberGenerator) -> Node3D:
 	sm.top_radius = 0.42
 	sm.bottom_radius = 0.48
 	sm.height = shaft_h
-	sm.radial_segments = 8
+	sm.radial_segments = 10 if _current_biome == "gothic_basilica" else 8
 	shaft.mesh = sm
-	shaft.material_override = _wall_mat
+	shaft.material_override = p_mat
 	shaft.position = Vector3(0, 0.42 + shaft_h * 0.5, 0)
 	node.add_child(shaft)
 
-	# Dark iron reinforcement collar mid-shaft
 	var mid_band: MeshInstance3D = MeshInstance3D.new()
 	var mbm: CylinderMesh = CylinderMesh.new()
-	mbm.top_radius = 0.49
-	mbm.bottom_radius = 0.49
+	mbm.top_radius = 0.50
+	mbm.bottom_radius = 0.50
 	mbm.height = 0.10
-	mbm.radial_segments = 8
+	mbm.radial_segments = 10 if _current_biome == "gothic_basilica" else 8
 	mid_band.mesh = mbm
-	mid_band.material_override = _iron_mat
+	mid_band.material_override = _gold_mat if _current_biome == "gothic_basilica" else _iron_mat
 	mid_band.position = Vector3(0, 0.42 + shaft_h * 0.48, 0)
 	node.add_child(mid_band)
 
 	if not broken:
 		var cap_band: MeshInstance3D = MeshInstance3D.new()
 		var cbm: BoxMesh = BoxMesh.new()
-		cbm.size = Vector3(1.12, 0.07, 1.12)
+		cbm.size = Vector3(1.14, 0.08, 1.14)
 		cap_band.mesh = cbm
 		cap_band.material_override = _gold_mat
 		cap_band.position = Vector3(0, 0.42 + shaft_h + 0.04, 0)
@@ -1071,13 +1485,12 @@ func _build_pillar_prop(wp: Vector3, rng: RandomNumberGenerator) -> Node3D:
 
 		var cap_abacus: MeshInstance3D = MeshInstance3D.new()
 		var cam: BoxMesh = BoxMesh.new()
-		cam.size = Vector3(1.26, 0.18, 1.26)
+		cam.size = Vector3(1.28, 0.18, 1.28)
 		cap_abacus.mesh = cam
-		cap_abacus.material_override = _wall_mat
+		cap_abacus.material_override = p_mat
 		cap_abacus.position = Vector3(0, 0.42 + shaft_h + 0.16, 0)
 		node.add_child(cap_abacus)
 	else:
-		# Weathered broken stump top
 		var stump: MeshInstance3D = MeshInstance3D.new()
 		var stm: BoxMesh = BoxMesh.new()
 		stm.size = Vector3(0.58, 0.22, 0.46)
@@ -1089,17 +1502,18 @@ func _build_pillar_prop(wp: Vector3, rng: RandomNumberGenerator) -> Node3D:
 	return node
 
 
-func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
-	# Biome-matched grimdark Aegis barricades (ZERO orange Lego squares!)
+func _build_cover_prop(parent: Node3D, wp: Vector3, rng: RandomNumberGenerator) -> void:
+	# Biome-matched grimdark barricades with deterministic variation
 	var node: Node3D = Node3D.new()
 	node.position = wp
+	node.rotation_degrees.y = rng.randf_range(-10.0, 10.0)
 
 	if _current_biome == "warp_sanctum":
-		# Jagged brass-bound obsidian ward shards
+		# Jagged brass-bound obsidian ward crystal shards with glowing magenta fissure
 		for cfg: Dictionary in [
-			{"x": -0.34, "h": 0.68, "rot": Vector3(6, 18, -10)},
-			{"x": 0.05, "h": 0.80, "rot": Vector3(-5, -12, 4)},
-			{"x": 0.40, "h": 0.60, "rot": Vector3(8, 25, 11)}
+			{"x": -0.34, "h": 0.72, "rot": Vector3(6, 18, -10)},
+			{"x": 0.05, "h": 0.88, "rot": Vector3(-5, -12, 4)},
+			{"x": 0.40, "h": 0.64, "rot": Vector3(8, 25, 11)}
 		]:
 			var shard: MeshInstance3D = MeshInstance3D.new()
 			var sm: CylinderMesh = CylinderMesh.new()
@@ -1113,6 +1527,13 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 			shard.rotation_degrees = cfg["rot"] as Vector3
 			shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(shard)
+		var core_f: MeshInstance3D = MeshInstance3D.new()
+		var cfm: BoxMesh = BoxMesh.new()
+		cfm.size = Vector3(0.18, 0.56, 0.14)
+		core_f.mesh = cfm
+		core_f.material_override = _warp_glow_mat
+		core_f.position = Vector3(0.05, 0.34, 0.02)
+		node.add_child(core_f)
 		var base_bar: MeshInstance3D = MeshInstance3D.new()
 		var bbm: BoxMesh = BoxMesh.new()
 		bbm.size = Vector3(1.52, 0.14, 0.56)
@@ -1120,8 +1541,39 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 		base_bar.material_override = _gold_mat
 		base_bar.position = Vector3(0.0, 0.07, 0.0)
 		node.add_child(base_bar)
+	elif _current_biome == "gothic_basilica":
+		# Carved marble gothic choir pew / gilded stone balustrade (NO sandbags!)
+		var pew_base: MeshInstance3D = MeshInstance3D.new()
+		var pbm: BoxMesh = BoxMesh.new()
+		pbm.size = Vector3(1.56, 0.16, 0.58)
+		pew_base.mesh = pbm
+		pew_base.material_override = _marble_mat
+		pew_base.position = Vector3(0.0, 0.08, 0.0)
+		node.add_child(pew_base)
+		var pew_body: MeshInstance3D = MeshInstance3D.new()
+		var pb2: BoxMesh = BoxMesh.new()
+		pb2.size = Vector3(1.44, 0.46, 0.34)
+		pew_body.mesh = pb2
+		pew_body.material_override = _crimson_mat if rng.randf() < 0.38 else _marble_mat
+		pew_body.position = Vector3(0.0, 0.36, 0.0)
+		node.add_child(pew_body)
+		var pew_cap: MeshInstance3D = MeshInstance3D.new()
+		var pcm: BoxMesh = BoxMesh.new()
+		pcm.size = Vector3(1.58, 0.10, 0.48)
+		pew_cap.mesh = pcm
+		pew_cap.material_override = _gold_mat
+		pew_cap.position = Vector3(0.0, 0.62, 0.0)
+		node.add_child(pew_cap)
+		for ex_g: float in [-0.66, 0.66]:
+			var post_g: MeshInstance3D = MeshInstance3D.new()
+			var pgm: BoxMesh = BoxMesh.new()
+			pgm.size = Vector3(0.18, 0.64, 0.50)
+			post_g.mesh = pgm
+			post_g.material_override = _marble_mat
+			post_g.position = Vector3(ex_g, 0.32, 0.0)
+			node.add_child(post_g)
 	elif _current_biome == "hive_catacombs":
-		# Industrial riveted steel bulkhead shield
+		# Industrial riveted steel bulkhead shield + promethium storage canister
 		var foot: MeshInstance3D = MeshInstance3D.new()
 		var fm: BoxMesh = BoxMesh.new()
 		fm.size = Vector3(1.60, 0.12, 0.62)
@@ -1139,6 +1591,14 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 		plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(plate)
 
+		var stripe: MeshInstance3D = MeshInstance3D.new()
+		var st_m: BoxMesh = BoxMesh.new()
+		st_m.size = Vector3(1.48, 0.10, 0.38)
+		stripe.mesh = st_m
+		stripe.material_override = _hazard_mat
+		stripe.position = Vector3(0.0, 0.52, 0.0)
+		node.add_child(stripe)
+
 		for rx: float in [-0.62, 0.0, 0.62]:
 			var brace: MeshInstance3D = MeshInstance3D.new()
 			var brm: BoxMesh = BoxMesh.new()
@@ -1148,8 +1608,19 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 			brace.position = Vector3(rx, 0.29, 0.0)
 			brace.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(brace)
+
+		var barrel: MeshInstance3D = MeshInstance3D.new()
+		var bcm: CylinderMesh = CylinderMesh.new()
+		bcm.top_radius = 0.18
+		bcm.bottom_radius = 0.18
+		bcm.height = 0.48
+		bcm.radial_segments = 10
+		barrel.mesh = bcm
+		barrel.material_override = _hazard_mat
+		barrel.position = Vector3(0.64, 0.24, 0.32)
+		node.add_child(barrel)
 	else:
-		# Solid weathered Aegis stone barricade + low grounded sandbags flush against face
+		# Ashen Landing: weathered Aegis barricade + sandbags + bolted red Ork scrap plate
 		var foot2: MeshInstance3D = MeshInstance3D.new()
 		var fm2: BoxMesh = BoxMesh.new()
 		fm2.size = Vector3(1.56, 0.14, 0.62)
@@ -1162,12 +1633,11 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 		var wm: BoxMesh = BoxMesh.new()
 		wm.size = Vector3(1.44, 0.42, 0.36)
 		wall.mesh = wm
-		wall.material_override = _wall_mat
+		wall.material_override = _ork_red_mat if rng.randf() < 0.38 else _wall_mat
 		wall.position = Vector3(0.0, 0.35, -0.04)
 		wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(wall)
 
-		# Solid beveled bronze-trimmed stone cap resting flush directly on top of wall
 		var lip: MeshInstance3D = MeshInstance3D.new()
 		var lm: BoxMesh = BoxMesh.new()
 		lm.size = Vector3(1.54, 0.09, 0.46)
@@ -1177,7 +1647,6 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 		lip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(lip)
 
-		# Subtle warm recessed grate slit on barricade front face
 		var slit: MeshInstance3D = MeshInstance3D.new()
 		var slm: BoxMesh = BoxMesh.new()
 		slm.size = Vector3(0.84, 0.06, 0.04)
@@ -1192,7 +1661,6 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 		slit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(slit)
 
-		# Flanking military supply crate
 		var crate: MeshInstance3D = MeshInstance3D.new()
 		var crm: BoxMesh = BoxMesh.new()
 		crm.size = Vector3(0.26, 0.24, 0.26)
@@ -1203,18 +1671,16 @@ func _build_cover_prop(parent: Node3D, wp: Vector3) -> void:
 		crate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(crate)
 
-		# Weathered sandbag bolsters resting cleanly against the front base
-		for bx: float in [-0.46, 0.0, 0.46]:
-			var bag: MeshInstance3D = MeshInstance3D.new()
-			var sbm: CapsuleMesh = CapsuleMesh.new()
-			sbm.radius = 0.115
-			sbm.height = 0.44
-			bag.mesh = sbm
-			bag.material_override = _sandbag_mat
-			bag.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-			bag.position = Vector3(bx, 0.16, 0.22)
-			bag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.add_child(bag)
+		for bx: float in [-0.48, 0.0, 0.48]:
+			var rib_b: MeshInstance3D = MeshInstance3D.new()
+			var rbm: BoxMesh = BoxMesh.new()
+			rbm.size = Vector3(0.14, 0.40, 0.22)
+			rib_b.mesh = rbm
+			rib_b.material_override = _iron_mat
+			rib_b.rotation_degrees = Vector3(18.0, 0.0, 0.0)
+			rib_b.position = Vector3(bx, 0.22, 0.16)
+			rib_b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(rib_b)
 
 		for ex: float in [-0.70, 0.70]:
 			var buttress: MeshInstance3D = MeshInstance3D.new()
@@ -1760,6 +2226,20 @@ func destroy_base(pos: Vector2i) -> void:
 			_build_smoking_crater(wp)
 
 
+func destroy_objective(pos: Vector2i, is_pickup: bool = false) -> void:
+	if not _objective_nodes.has(pos):
+		return
+	var n: Node3D = _objective_nodes[pos] as Node3D
+	_objective_nodes.erase(pos)
+	if n != null and is_instance_valid(n):
+		var wp: Vector3 = n.position
+		n.queue_free()
+		if is_pickup:
+			_build_grounded_zone_marker(self, wp, Color(0.98, 0.86, 0.32))
+		else:
+			_build_smoking_crater(wp)
+
+
 func _build_smoking_crater(wp: Vector3) -> void:
 	var pile: Node3D = Node3D.new()
 	pile.position = wp
@@ -1836,6 +2316,14 @@ func sync_dynamic_props(engine: BattleEngine) -> void:
 		var bp: Vector2i = b_var as Vector2i
 		if not engine.active_bases.has(bp):
 			destroy_base(bp)
+	for obj: Dictionary in engine.objectives:
+		if not bool(obj.get("completed", false)):
+			continue
+		var opos_v: Variant = obj.get("pos", null)
+		if opos_v is Vector2i:
+			var opos: Vector2i = opos_v as Vector2i
+			if _objective_nodes.has(opos):
+				destroy_objective(opos, str(obj.get("type", "")) == "cipher")
 
 	# 1. Ticking Melta Bombs
 	for bomb: Dictionary in engine.planted_bombs:

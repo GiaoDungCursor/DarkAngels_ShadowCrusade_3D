@@ -24,6 +24,7 @@ var _enemy_turn_running: bool = false
 var _auto_select_serial: int = 0
 var _prev_selected_hero_uid: String = ""
 var _prev_selected_hero_ap: int = -1
+var _force_strike_prev: Dictionary = {}
 
 
 func _ready() -> void:
@@ -86,6 +87,10 @@ func _init_battle_async() -> void:
 		engine.connect("unit_executed", _on_unit_executed)
 	if engine.has_signal("pod_activated"):
 		engine.connect("pod_activated", _on_pod_activated)
+	if engine.has_signal("story_beat_triggered"):
+		engine.connect("story_beat_triggered", _on_story_beat_triggered)
+	if engine.has_signal("all_enemies_cleared"):
+		engine.connect("all_enemies_cleared", _on_all_enemies_cleared)
 
 	var uargs: PackedStringArray = OS.get_cmdline_user_args()
 	var qa_mode: bool = "--qa-capture" in uargs
@@ -93,9 +98,15 @@ func _init_battle_async() -> void:
 	var qa_v2_showcase: bool = "--qa-v2-showcase" in uargs
 	var qa_base_verify: bool = "--qa-base-target-verify" in uargs
 	var qa_gameplay_reel: bool = "--qa-gameplay-reel" in uargs
+	var qa_cs_suite: bool = "--qa-cutscene-suite" in uargs
+	var qa_map_showcase: bool = "--qa-map-showcase" in uargs
+	var qa_master_marine: bool = "--qa-master-marine" in uargs
+	var qa_anim_azrael: bool = "--qa-anim-azrael" in uargs
 	_qa_cutscene_verify = "--qa-cutscene-verify" in uargs
-	_qa_capture_active = qa_mode or _qa_cutscene_verify or qa_master_mode or qa_v2_showcase or qa_base_verify or qa_gameplay_reel
+	_qa_capture_active = qa_mode or _qa_cutscene_verify or qa_master_mode or qa_v2_showcase or qa_base_verify or qa_gameplay_reel or qa_cs_suite or qa_map_showcase or qa_master_marine or qa_anim_azrael
 
+	var preview_scene_id: String = ""
+	var preview_return_scene: String = "res://scenes/war_room.tscn"
 	var mission_idx: int = 0
 	var active_ids: Array = ["azrael_varro", "iolan", "marek", "rusk"]
 	var reserve_ids: Array = ["soren", "galen"]
@@ -103,16 +114,33 @@ func _init_battle_async() -> void:
 	var diff: String = "scout"
 	var cm: Node = get_node_or_null("/root/CampaignManager")
 	if cm != null:
-		mission_idx = int(cm.get("pending_mission_index"))
-		var pa: Variant = cm.get("pending_active_hero_ids")
-		if pa is Array and not (pa as Array).is_empty():
-			active_ids = (pa as Array).duplicate()
-		var pr: Variant = cm.get("pending_reserve_hero_ids")
-		if pr is Array:
-			reserve_ids = (pr as Array).duplicate()
-		var pdz: Variant = cm.get("pending_drop_zone")
-		if pdz is Vector2i:
-			drop_zone = pdz as Vector2i
+		if not _qa_capture_active:
+			var req_v: Variant = cm.get("cutscene_preview_request")
+			if req_v is Dictionary and not (req_v as Dictionary).is_empty():
+				var req: Dictionary = (req_v as Dictionary).duplicate(true)
+				cm.set("cutscene_preview_request", {})
+				preview_scene_id = str(req.get("scene_id", ""))
+				preview_return_scene = str(req.get("return_scene", "res://scenes/war_room.tscn"))
+				mission_idx = clampi(int(req.get("mission_idx", 0)), 0, 3)
+				match mission_idx:
+					2:
+						active_ids = ["azrael_varro", "marek", "rusk", "soren"]
+					3:
+						active_ids = ["azrael_varro", "galen", "soren", "iolan"]
+					_:
+						active_ids = ["azrael_varro", "iolan", "marek", "rusk"]
+				reserve_ids = []
+		if preview_scene_id.is_empty():
+			mission_idx = int(cm.get("pending_mission_index"))
+			var pa: Variant = cm.get("pending_active_hero_ids")
+			if pa is Array and not (pa as Array).is_empty():
+				active_ids = (pa as Array).duplicate()
+			var pr: Variant = cm.get("pending_reserve_hero_ids")
+			if pr is Array:
+				reserve_ids = (pr as Array).duplicate()
+			var pdz: Variant = cm.get("pending_drop_zone")
+			if pdz is Vector2i:
+				drop_zone = pdz as Vector2i
 		var st: Dictionary = cm.get("settings") as Dictionary
 		if st != null:
 			diff = str(st.get("difficulty", "scout"))
@@ -187,7 +215,11 @@ func _init_battle_async() -> void:
 	_is_initializing = false
 	_finish_load_overlay()
 
-	if _qa_cutscene_verify:
+	if qa_map_showcase:
+		call_deferred("_run_qa_map_showcase")
+	elif qa_cs_suite:
+		call_deferred("_run_qa_cutscene_suite")
+	elif _qa_cutscene_verify:
 		call_deferred("_run_qa_cutscene_verify")
 	elif qa_base_verify:
 		call_deferred("_run_qa_base_target_verify")
@@ -195,10 +227,30 @@ func _init_battle_async() -> void:
 		call_deferred("_run_qa_gameplay_reel")
 	elif qa_v2_showcase:
 		call_deferred("_run_qa_v2_showcase")
+	elif qa_anim_azrael:
+		call_deferred("_run_qa_anim_azrael")
+	elif qa_master_marine:
+		call_deferred("_run_qa_master_marine")
 	elif qa_master_mode:
 		call_deferred("_run_qa_master_capture")
 	elif qa_mode:
 		call_deferred("_run_qa_capture")
+	elif not preview_scene_id.is_empty():
+		if hud != null and hud.has_method("hide_phase_banner"):
+			hud.call("hide_phase_banner")
+		if hud != null:
+			hud.visible = false
+		if markers != null:
+			markers.visible = false
+		if overlay != null:
+			overlay.visible = false
+		await cutscene.play_scene_by_id(preview_scene_id, mission_idx, engine, camera_rig, actors, vfx)
+		if is_inside_tree():
+			if has_node("/root/SceneTransition"):
+				get_node("/root/SceneTransition").call("transition_to_scene", preview_return_scene, "RETURNING TO BRIDGE...")
+			else:
+				get_tree().change_scene_to_file(preview_return_scene)
+		return
 	else:
 		# Launch real-time 3D Intro Cutscene if enabled in Settings!
 		var auto_cs: bool = true
@@ -210,6 +262,20 @@ func _init_battle_async() -> void:
 			cutscene.play_intro(mission_idx, engine, camera_rig, actors, vfx)
 
 
+func _on_story_beat_triggered(beat_id: String) -> void:
+	if _qa_capture_active or _mission_end_handled or cutscene == null or cutscene.is_playing:
+		return
+	var auto_cs: bool = true
+	var cm: Node = get_node_or_null("/root/CampaignManager")
+	if cm != null and cm.get("settings") is Dictionary:
+		auto_cs = bool((cm.get("settings") as Dictionary).get("auto_cutscenes", true))
+	if not auto_cs:
+		return
+	if hud != null and hud.has_method("hide_phase_banner"):
+		hud.call("hide_phase_banner")
+	cutscene.play_mid_battle(beat_id, engine.mission_index, engine, camera_rig, actors, vfx)
+
+
 func _on_cutscene_started(_kind: String) -> void:
 	if hud != null and hud.has_method("set_cinematic_fade"):
 		hud.call("set_cinematic_fade", true)
@@ -219,8 +285,25 @@ func _on_cutscene_started(_kind: String) -> void:
 		overlay.visible = false
 
 
+func _on_all_enemies_cleared(directive_text: String, focus_pos: Vector2i) -> void:
+	if _qa_capture_active or _mission_end_handled or engine == null:
+		return
+	if camera_rig != null and TacticalPathfinder.is_inside(focus_pos):
+		var fw: Vector3 = GameData.grid_to_world(focus_pos, engine.get_tile_elevation(focus_pos))
+		camera_rig.focus_world(fw, 22.0)
+	if hud != null:
+		if hud.has_method("show_phase_banner"):
+			hud.call("show_phase_banner", "SECTOR CLEAR — " + directive_text, false)
+		if hud.has_method("show_action_toast"):
+			hud.call("show_action_toast", "ALL HOSTILES PURGED! 3/3 AP REFILLED • " + directive_text, false, 4.5)
+		if hud.has_method("expand_objectives_panel"):
+			hud.call("expand_objectives_panel")
+
+
 func _on_cutscene_finished(kind: String) -> void:
-	if kind == "intro":
+	if _mission_end_handled:
+		return
+	if kind == "intro" or kind == "mid":
 		if hud != null and hud.has_method("set_cinematic_fade"):
 			hud.call("set_cinematic_fade", false)
 		if markers != null:
@@ -267,6 +350,9 @@ func _sync_actors_async() -> void:
 		actor.face_world(uw + (Vector3(1.0, 0.0, 0.0) if hero_flag else Vector3(-1.0, 0.0, 0.0)))
 		if hero_flag:
 			actor.set_selected(u_id == sel_uid)
+			var ow_async: bool = int((u_data.get("statuses", {}) as Dictionary).get("overwatch", 0)) > 0
+			actor.set_overwatching(ow_async)
+			_force_strike_prev[u_id] = bool(u_data.get("force_strike_armed", false))
 		actors[u_id] = actor
 		done_jobs += 1
 		if done_jobs % 2 == 0 or done_jobs == total_jobs:
@@ -327,8 +413,28 @@ func _schedule_auto_select_next_hero() -> void:
 		engine.call("select_next_ready_hero")
 
 
+func _schedule_auto_end_empty_turn() -> void:
+	if _qa_capture_active or _enemy_turn_running or _mission_end_handled or engine == null:
+		return
+	if engine.phase != "squad" or engine.mission_status != "active":
+		return
+	if not engine.are_all_enemies_dead() or engine.has_any_ready_hero():
+		return
+	_auto_select_serial += 1
+	var serial: int = _auto_select_serial
+	await get_tree().create_timer(0.45).timeout
+	if not is_inside_tree() or serial != _auto_select_serial:
+		return
+	if _qa_capture_active or _enemy_turn_running or _mission_end_handled or engine == null:
+		return
+	if engine.phase != "squad" or engine.mission_status != "active":
+		return
+	if engine.are_all_enemies_dead() and not engine.has_any_ready_hero():
+		await request_end_turn()
+
+
 func request_end_turn() -> void:
-	if _enemy_turn_running or engine == null:
+	if _enemy_turn_running or _mission_end_handled or engine == null:
 		return
 	if engine.phase != "squad" or engine.mission_status != "active":
 		return
@@ -341,7 +447,7 @@ func request_end_turn() -> void:
 		var order_var: Variant = engine.call("begin_enemy_turn")
 		var order: Array = order_var if order_var is Array else []
 		for idx_var: Variant in order:
-			if not is_inside_tree() or engine == null or engine.mission_status != "active":
+			if _mission_end_handled or not is_inside_tree() or engine == null or engine.mission_status != "active":
 				break
 			var idx: int = int(idx_var)
 			if idx >= 0 and idx < engine.enemies.size():
@@ -352,9 +458,11 @@ func request_end_turn() -> void:
 					var blended: Vector3 = camera_rig.target_pivot.lerp(ew, 0.42)
 					camera_rig.focus_world(blended)
 			var acted: bool = bool(engine.call("step_single_enemy", idx))
+			if _mission_end_handled or not is_inside_tree() or engine == null or engine.mission_status != "active":
+				break
 			if acted and is_inside_tree():
 				await get_tree().create_timer(0.38).timeout
-		if is_inside_tree() and engine != null:
+		if not _mission_end_handled and is_inside_tree() and engine != null and engine.mission_status == "active":
 			engine.call("finish_enemy_turn")
 	else:
 		engine.end_squad_turn()
@@ -362,7 +470,7 @@ func request_end_turn() -> void:
 	_enemy_turn_running = false
 	if is_inside_tree() and engine != null:
 		_record_selected_hero_ap()
-		if hud != null and hud.has_method("update_all"):
+		if not _mission_end_handled and hud != null and hud.has_method("update_all"):
 			hud.call("update_all")
 
 
@@ -396,8 +504,17 @@ func _sync_actors() -> void:
 			actor.set_grid_position_immediate(pos, engine.get_tile_elevation(pos))
 			actor.face_world(hw + Vector3(1.0, 0.0, 0.0))
 			actors[uid] = actor
+			if not _is_initializing:
+				actor.play_land_anim()
 		var a_node: UnitActor3D = actors[uid] as UnitActor3D
 		a_node.set_selected(uid == sel_uid)
+		var ow_active: bool = int((h.get("statuses", {}) as Dictionary).get("overwatch", 0)) > 0
+		a_node.set_overwatching(ow_active)
+		var fs_now: bool = bool(h.get("force_strike_armed", false))
+		var fs_before: bool = bool(_force_strike_prev.get(uid, false))
+		_force_strike_prev[uid] = fs_now
+		if fs_now and not fs_before and not _is_initializing:
+			a_node.play_reload_anim()
 
 	for e: Dictionary in engine.enemies:
 		if not bool(e.get("alive", false)):
@@ -437,14 +554,19 @@ func _on_state_changed() -> void:
 		hud.call("update_all")
 	_publish_playtest_state()
 
-	if not _qa_capture_active and not _enemy_turn_running and engine != null and engine.phase == "squad" and engine.mission_status == "active":
+	if not _qa_capture_active and not _enemy_turn_running and not _mission_end_handled and engine != null and engine.phase == "squad" and engine.mission_status == "active":
 		var hero: Dictionary = engine.get_selected_hero()
 		var cur_uid: String = str(hero.get("uid", "")) if not hero.is_empty() else ""
 		var cur_ap: int = int(hero.get("ap", 0)) if not hero.is_empty() else 0
-		if cur_uid != _prev_selected_hero_uid:
+		var invalid_hero: bool = hero.is_empty() or not bool(hero.get("alive", false)) or bool(hero.get("extracted", false))
+		if invalid_hero:
+			_schedule_auto_select_next_hero()
+		elif cur_uid != _prev_selected_hero_uid:
 			_auto_select_serial += 1
 		elif not cur_uid.is_empty() and _prev_selected_hero_ap > 0 and cur_ap <= 0:
 			_schedule_auto_select_next_hero()
+		if not engine.has_any_ready_hero() and engine.are_all_enemies_dead():
+			_schedule_auto_end_empty_turn()
 		_prev_selected_hero_uid = cur_uid
 		_prev_selected_hero_ap = cur_ap
 	else:
@@ -505,7 +627,19 @@ func _on_vfx_triggered(event: Dictionary) -> void:
 			_play_sfx("play_heal")
 		"buff_pulse", "aura_pulse":
 			vfx.spawn_heal_beam(to_w, col)
-			_trigger_caster_anim(from_p, to_w)
+			var ow_handled: bool = false
+			if ev_type == "buff_pulse" and txt.find("LITANY") == -1:
+				for h_bp: Dictionary in engine.squad:
+					if bool(h_bp.get("alive", false)) and (h_bp.get("pos", Vector2i(-1, -1)) as Vector2i) == from_p:
+						if int((h_bp.get("statuses", {}) as Dictionary).get("overwatch", 0)) > 0:
+							var ow_actor: UnitActor3D = _find_actor_at(from_p)
+							if ow_actor != null:
+								ow_actor.set_overwatching(true)
+								ow_actor.play_overwatch_anim()
+								ow_handled = true
+						break
+			if not ow_handled:
+				_trigger_caster_anim(from_p, to_w)
 			_play_sfx("play_heal")
 		"psychic_beam", "psychic_pulse":
 			vfx.spawn_psychic_wave(to_w, col)
@@ -582,11 +716,15 @@ func _on_unit_executed(hero_uid: String, target_pos: Vector2i, _is_kill: bool) -
 	vfx.spawn_explosion(target_w, Color(1.0, 0.86, 0.22), true)
 	_play_sfx("play_melee")
 	if not _qa_capture_active:
+		if _mission_end_handled or (engine != null and engine.mission_status != "active"):
+			return
 		if camera_rig != null and camera_rig.has_method("play_execution_cam"):
 			camera_rig.call("play_execution_cam", target_w, 1.15)
 		if hud != null and hud.has_method("set_cinematic_fade"):
 			hud.call("set_cinematic_fade", true)
 			get_tree().create_timer(1.15).timeout.connect(func() -> void:
+				if _mission_end_handled or (cutscene != null and cutscene.is_playing):
+					return
 				if hud != null and is_instance_valid(hud) and hud.has_method("set_cinematic_fade"):
 					hud.call("set_cinematic_fade", false)
 			)
@@ -597,13 +735,19 @@ func _on_pod_activated(_pod_id: int, _enemy_count: int) -> void:
 		_play_sfx("play_turn_horn")
 
 
-func _on_phase_changed(phase: String, _turn: int, banner_text: String) -> void:
+func _on_phase_changed(phase: String, turn: int, banner_text: String) -> void:
 	if phase == "enemies":
 		_auto_select_serial += 1
 		_prev_selected_hero_uid = ""
 		_prev_selected_hero_ap = -1
 	else:
 		_record_selected_hero_ap()
+		if turn >= 2 and not _qa_capture_active and camera_rig != null and engine != null:
+			var sel_h: Dictionary = engine.get_selected_hero()
+			if not sel_h.is_empty():
+				var hp_t: Vector2i = sel_h.get("pos", Vector2i.ZERO) as Vector2i
+				var hw_t: Vector3 = GameData.grid_to_world(hp_t, engine.get_tile_elevation(hp_t))
+				camera_rig.focus_world(hw_t + Vector3(2.4, 0.25, 0.0))
 	if _qa_capture_active:
 		return
 	_play_sfx("play_turn_horn")
@@ -619,6 +763,11 @@ func _on_mission_ended(victory: bool, summary: Dictionary) -> void:
 	_enemy_turn_running = false
 	_auto_select_serial += 1
 	_play_sfx("play_victory" if victory else "play_defeat")
+	if victory:
+		for actor_v: Variant in actors.values():
+			var hero_actor: UnitActor3D = actor_v as UnitActor3D
+			if hero_actor != null and is_instance_valid(hero_actor) and hero_actor.is_hero:
+				hero_actor.play_victory_anim()
 
 	if hud != null and hud.has_method("hide_phase_banner"):
 		hud.call("hide_phase_banner")
@@ -633,6 +782,9 @@ func _on_mission_ended(victory: bool, summary: Dictionary) -> void:
 	if _qa_cutscene_verify:
 		return
 
+	if cutscene != null and cutscene.is_playing:
+		cutscene.skip()
+
 	# Let final impact/death animation land cleanly, then run Victory/Defeat Outro Cutscene if enabled!
 	if is_inside_tree():
 		await get_tree().create_timer(0.35).timeout
@@ -642,9 +794,12 @@ func _on_mission_ended(victory: bool, summary: Dictionary) -> void:
 		auto_cs_out = bool((cm_out.get("settings") as Dictionary).get("auto_cutscenes", true))
 	if auto_cs_out and is_inside_tree() and cutscene != null and not _qa_capture_active:
 		await cutscene.play_outro(victory, engine.mission_index, engine, camera_rig, actors, vfx)
+		if victory and engine.mission_index == 3 and is_inside_tree() and cutscene != null:
+			await cutscene.play_storyboard("epilogue")
 
 	if is_inside_tree() and hud != null and hud.has_method("show_mission_result"):
 		hud.call("show_mission_result", victory, summary)
+	_publish_playtest_state()
 
 
 func _publish_playtest_state() -> void:
@@ -672,7 +827,8 @@ func _publish_playtest_state() -> void:
 		"enemies_alive": alive_enemies,
 		"bases_left": engine.active_bases.size(),
 		"boss_hp": boss_hp,
-		"mission_status": engine.mission_status
+		"mission_status": engine.mission_status,
+		"result_visible": (hud != null and hud.has_method("is_result_visible") and bool(hud.call("is_result_visible")))
 	})
 	JavaScriptBridge.eval("window.__OHMYGAME_PLAYTEST__ = () => (%s);" % payload)
 
@@ -816,7 +972,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				_trigger_skill_hotkey(2)
 			KEY_O:
-				engine.set_overwatch()
+				if engine.set_overwatch():
+					var selected_actor: UnitActor3D = _find_actor_at(engine.get_selected_hero().get("pos", Vector2i(-1, -1)) as Vector2i)
+					if selected_actor != null:
+						selected_actor.play_overwatch_anim()
 			KEY_T:
 				engine.use_aegis_shield()
 			KEY_K:
@@ -1176,8 +1335,153 @@ func _run_qa_capture() -> void:
 	get_tree().quit(0)
 
 
+func _run_qa_anim_azrael() -> void:
+	var out_dir: String = "C:/Users/Admin/.gemini/antigravity-cli/brain/90440371-bba1-487b-a83c-8b028a14e066/scratch/qa_anim_azrael"
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	var tag: String = "after"
+	for ua: String in OS.get_cmdline_user_args():
+		if ua.begins_with("--tag="):
+			tag = ua.substr(6)
+	var az: UnitActor3D = null
+	for a_var: Variant in actors.values():
+		var a: UnitActor3D = a_var as UnitActor3D
+		if a != null and is_instance_valid(a):
+			if a.unit_kind == "azrael_varro":
+				az = a
+			else:
+				a.visible = false
+	if az == null or az._anim_player == null:
+		push_error("QA_ANIM_AZRAEL: azrael_varro or AnimationPlayer missing!")
+		get_tree().quit(1)
+		return
+	if hud != null:
+		hud.visible = false
+	if markers != null:
+		markers.visible = false
+	az.set_process(false)
+	var ap: AnimationPlayer = az._anim_player
+	var clips: Array = []
+	for c_var: Variant in ap.get_animation_list():
+		var cn: String = str(c_var)
+		if cn != "RESET":
+			clips.append(cn)
+	clips.sort()
+	print("QA_ANIM_CLIPS: ", clips)
+	camera_rig.focus_world(az.global_position + Vector3(0.0, 1.0, 0.0))
+	camera_rig.target_distance = 5.2
+	camera_rig.target_yaw = deg_to_rad(118.0)
+	camera_rig.target_pitch = deg_to_rad(-8.0)
+	camera_rig.snap_to_targets()
+	var frames_per_clip: int = 6
+	var cell_w: int = 300
+	var cell_h: int = 420
+	var sheet_clips: int = 6
+	var sheet_idx: int = 0
+	var sheet: Image = null
+	var row: int = 0
+	for ci: int in range(clips.size()):
+		if row == 0:
+			sheet = Image.create(cell_w * frames_per_clip, cell_h * sheet_clips, false, Image.FORMAT_RGB8)
+			sheet.fill(Color(0.07, 0.08, 0.1))
+		var cn2: String = str(clips[ci])
+		ap.play(cn2)
+		ap.pause()
+		var anim: Animation = ap.get_animation(cn2)
+		var ln: float = anim.length
+		print("QA_ANIM_CLIP: ", cn2, " len=", snappedf(ln, 0.001), " loop=", anim.loop_mode)
+		for fi: int in range(frames_per_clip):
+			var t: float = ln * float(fi) / float(frames_per_clip - 1) if frames_per_clip > 1 else 0.0
+			ap.seek(minf(t, ln - 0.001), true)
+			for _w: int in range(3):
+				await get_tree().process_frame
+			var img: Image = get_viewport().get_texture().get_image()
+			img.convert(Image.FORMAT_RGB8)
+			var vw: int = img.get_width()
+			var vh: int = img.get_height()
+			var cw: int = int(float(vh) * float(cell_w) / float(cell_h))
+			var crop: Image = img.get_region(Rect2i((vw - cw) / 2, 0, cw, vh))
+			crop.resize(cell_w, cell_h, Image.INTERPOLATE_LANCZOS)
+			sheet.blit_rect(crop, Rect2i(0, 0, cell_w, cell_h), Vector2i(fi * cell_w, row * cell_h))
+		row += 1
+		if row == sheet_clips or ci == clips.size() - 1:
+			var p: String = out_dir + "/anim_" + tag + "_" + str(sheet_idx) + ".png"
+			sheet.save_png(p)
+			print("QA_ANIM_SHEET: ", p)
+			sheet_idx += 1
+			row = 0
+	get_tree().quit(0)
+
+
+func _run_qa_master_marine() -> void:
+	var out_dir: String = "C:/Users/Admin/.gemini/antigravity-cli/brain/90440371-bba1-487b-a83c-8b028a14e066/scratch/qa_master_marine"
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	var az: UnitActor3D = null
+	for a_var: Variant in actors.values():
+		var a: UnitActor3D = a_var as UnitActor3D
+		if a != null and is_instance_valid(a) and a.unit_kind == "azrael_varro":
+			az = a
+			break
+	if az == null:
+		push_error("QA_MASTER_MARINE: azrael_varro not found!")
+		get_tree().quit(1)
+		return
+	if hud != null and hud.has_method("hide_phase_banner"):
+		hud.call("hide_phase_banner")
+	if hud != null:
+		var tc: Node = hud.find_child("TutorialCoach", true, false)
+		if tc is CanvasItem:
+			(tc as CanvasItem).visible = false
+	_refresh_actor_facings()
+
+	# 1. Close front-3/4 zoom (no HUD/markers)
+	if markers != null:
+		markers.visible = false
+	if hud != null:
+		hud.visible = false
+	camera_rig.focus_world(az.global_position + Vector3(0.0, 1.05, 0.0))
+	camera_rig.target_distance = 4.6
+	camera_rig.target_yaw = deg_to_rad(118.0)
+	camera_rig.target_pitch = deg_to_rad(-10.0)
+	camera_rig.snap_to_targets()
+	await _qa_save_shot(out_dir + "/sm_godot_close.png")
+
+	# 2. Medium squad stature comparison zoom
+	camera_rig.focus_world(az.global_position + Vector3(0.4, 0.85, 0.0))
+	camera_rig.target_distance = 10.5
+	camera_rig.target_yaw = deg_to_rad(118.0)
+	camera_rig.target_pitch = deg_to_rad(-22.0)
+	camera_rig.snap_to_targets()
+	await _qa_save_shot(out_dir + "/sm_godot_medium.png")
+
+	# 3. Distant isometric tactical gameplay view (with HUD & markers)
+	if markers != null:
+		markers.visible = true
+	if hud != null:
+		hud.visible = true
+	camera_rig.reset_overview()
+	camera_rig.snap_to_targets()
+	await _qa_save_shot(out_dir + "/sm_godot_distant.png")
+
+	# 4. Action Melee swing zoom
+	if markers != null:
+		markers.visible = false
+	if hud != null:
+		hud.visible = false
+	camera_rig.focus_world(az.global_position + Vector3(0.25, 1.0, 0.0))
+	camera_rig.target_distance = 5.4
+	camera_rig.target_yaw = deg_to_rad(98.0)
+	camera_rig.target_pitch = deg_to_rad(-12.0)
+	camera_rig.snap_to_targets()
+	az.play_melee_anim(az.global_position + Vector3(3.0, 0.0, 0.0))
+	for _a: int in range(12):
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(out_dir + "/sm_godot_action.png")
+	print("QA_MASTER_MARINE_SAVED: ", out_dir + "/sm_godot_action.png")
+	get_tree().quit(0)
+
+
 func _run_qa_master_capture() -> void:
-	var out_dir: String = "C:/Users/Admin/.gemini/antigravity-cli/brain/90440371-bba1-487b-a83c-8b028a14e066/scratch/qa_master_marine_v2"
+	var out_dir: String = "C:/Users/Admin/.gemini/antigravity/brain/f4f34b2f-8bc9-4728-a487-1e1dcefbf91f/qa_captures"
 	DirAccess.make_dir_recursive_absolute(out_dir)
 
 	var iolan_actor: UnitActor3D = null
@@ -1193,21 +1497,25 @@ func _run_qa_master_capture() -> void:
 
 	if hud != null and hud.has_method("hide_phase_banner"):
 		hud.call("hide_phase_banner")
+	if hud != null:
+		var tc: Node = hud.find_child("TutorialCoach", true, false)
+		if tc is CanvasItem:
+			(tc as CanvasItem).visible = false
 	_refresh_actor_facings()
 
-	# 1. Unobstructed close front-3/4 zoom on Master Tactical Marine V2
+	# 1. Unobstructed close front-3/4 zoom on Master Tactical Marine V2 (clear of pillars!)
 	if markers != null:
 		markers.visible = false
 	if hud != null:
 		hud.visible = false
-	camera_rig.focus_world(iolan_actor.global_position + Vector3(0.0, 0.92, 0.0))
-	camera_rig.target_distance = 5.2
-	camera_rig.target_yaw = deg_to_rad(124.0)
-	camera_rig.target_pitch = deg_to_rad(-14.0)
+	camera_rig.focus_world(iolan_actor.global_position + Vector3(0.0, 0.96, 0.0))
+	camera_rig.target_distance = 5.0
+	camera_rig.target_yaw = deg_to_rad(56.0)
+	camera_rig.target_pitch = deg_to_rad(-12.0)
 	camera_rig.snap_to_targets()
 	for _c: int in range(20):
 		await get_tree().process_frame
-	var p_close: String = out_dir + "/qc_v2_3a_godot_close.png"
+	var p_close: String = out_dir + "/qa_iolan_v2_godot_close.png"
 	get_viewport().get_texture().get_image().save_png(p_close)
 	print("QA_MASTER_SAVED: ", p_close)
 
@@ -1219,20 +1527,22 @@ func _run_qa_master_capture() -> void:
 	camera_rig.snap_to_targets()
 	for _m: int in range(18):
 		await get_tree().process_frame
-	var p_med: String = out_dir + "/qc_v2_3b_godot_medium.png"
+	var p_med: String = out_dir + "/qa_iolan_v2_godot_medium.png"
 	get_viewport().get_texture().get_image().save_png(p_med)
 	print("QA_MASTER_SAVED: ", p_med)
 
-	# 3. Distant isometric gameplay camera (full HUD & markers visible)
+	# 3. Distant isometric gameplay camera focused cleanly on squad (HUD & markers visible)
 	if markers != null:
 		markers.visible = true
 	if hud != null:
 		hud.visible = true
-	camera_rig.reset_overview()
+	camera_rig.focus_world(iolan_actor.global_position + Vector3(2.8, 0.3, 0.0), 23.0)
+	camera_rig.target_yaw = deg_to_rad(30.0)
+	camera_rig.target_pitch = deg_to_rad(-42.0)
 	camera_rig.snap_to_targets()
 	for _d: int in range(18):
 		await get_tree().process_frame
-	var p_dist: String = out_dir + "/qc_v2_3c_godot_distant.png"
+	var p_dist: String = out_dir + "/qa_iolan_v2_godot_distant.png"
 	get_viewport().get_texture().get_image().save_png(p_dist)
 	print("QA_MASTER_SAVED: ", p_dist)
 
@@ -1241,9 +1551,9 @@ func _run_qa_master_capture() -> void:
 		markers.visible = false
 	if hud != null:
 		hud.visible = false
-	camera_rig.focus_world(iolan_actor.global_position + Vector3(0.55, 0.90, 0.0))
-	camera_rig.target_distance = 6.8
-	camera_rig.target_yaw = deg_to_rad(132.0)
+	camera_rig.focus_world(iolan_actor.global_position + Vector3(0.45, 0.90, 0.0))
+	camera_rig.target_distance = 6.2
+	camera_rig.target_yaw = deg_to_rad(52.0)
 	camera_rig.target_pitch = deg_to_rad(-14.0)
 	camera_rig.snap_to_targets()
 	var tgt_w: Vector3 = iolan_actor.global_position + Vector3(4.2, 0.0, 0.0)
@@ -1251,7 +1561,7 @@ func _run_qa_master_capture() -> void:
 	vfx.spawn_plasma_blast(iolan_actor.global_position, tgt_w, Color(0.24, 0.94, 1.0), false, iolan_actor.get_muzzle_world_pos())
 	for _a: int in range(10):
 		await get_tree().process_frame
-	var p_act: String = out_dir + "/qc_v2_3d_godot_action.png"
+	var p_act: String = out_dir + "/qa_iolan_v2_godot_action.png"
 	get_viewport().get_texture().get_image().save_png(p_act)
 	print("QA_MASTER_SAVED: ", p_act)
 
@@ -1343,5 +1653,92 @@ func _run_qa_v2_showcase() -> void:
 	_qa_switch_mission_heroes(3, ["azrael_varro", "iolan", "marek", "rusk"])
 	_qa_frame_group(false, 12.0, -52.0, -18.0, 0.92)
 	await _qa_save_shot(out_dir + "/godot_v2_chaos_closeup.png")
+
+	get_tree().quit(0)
+
+
+func _run_qa_cutscene_suite() -> void:
+	var out_dir: String = "C:/Users/Admin/.gemini/antigravity-cli/brain/90440371-bba1-487b-a83c-8b028a14e066/scratch/qa_cutscenes"
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	if hud != null:
+		hud.visible = false
+	if markers != null:
+		markers.visible = false
+	if overlay != null:
+		overlay.visible = false
+
+	# 1. Prologue Storyboard (Shot 1/5)
+	cutscene.stage_shot_instant("prologue", 0, engine, null, actors, vfx)
+	await get_tree().create_timer(0.45).timeout
+	await _qa_save_shot(out_dir + "/qa_cs_prologue.png")
+
+	# 2. Op I 3D Intro — Warboss Grimjaw reveal (Shot 3/5)
+	cutscene.stage_shot_instant("op1_intro", 2, engine, camera_rig, actors, vfx)
+	await get_tree().create_timer(0.45).timeout
+	await _qa_save_shot(out_dir + "/qa_cs_op1_intro.png")
+
+	# 3. Op I Mid-Battle — Apothecary Marek realizes Fallen link (Shot 2/3)
+	cutscene.stage_shot_instant("op1_mid_bases", 1, engine, camera_rig, actors, vfx)
+	await get_tree().create_timer(0.45).timeout
+	await _qa_save_shot(out_dir + "/qa_cs_op1_mid.png")
+
+	# 4. Op IV Climax — Fallen Lord Malakor in Warp Sanctum (Shot 2/5)
+	_qa_switch_mission_heroes(3, ["azrael_varro", "galen", "soren", "iolan"])
+	if hud != null:
+		hud.visible = false
+	if markers != null:
+		markers.visible = false
+	if overlay != null:
+		overlay.visible = false
+	cutscene.stage_shot_instant("op4_intro", 1, engine, camera_rig, actors, vfx)
+	await get_tree().create_timer(0.45).timeout
+	await _qa_save_shot(out_dir + "/qa_cs_op4_climax.png")
+
+	get_tree().quit(0)
+
+
+func _run_qa_map_showcase() -> void:
+	var out_dir: String = "C:/Users/Admin/.gemini/antigravity-cli/brain/90440371-bba1-487b-a83c-8b028a14e066/scratch/qa_maps"
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	if hud != null:
+		hud.visible = false
+	if markers != null:
+		markers.visible = false
+	if overlay != null:
+		overlay.visible = false
+
+	var specs: Array[Dictionary] = [
+		{"idx": 0, "name": "map1_ashen", "ov_p": Vector3(0.5, 0.5, 0.0), "ov_d": 35.0, "ov_yaw": 28.0, "ov_pit": -48.0, "dt_p": Vector3(6.5, 1.2, -1.0), "dt_d": 15.5, "dt_yaw": -40.0, "dt_pit": -26.0},
+		{"idx": 1, "name": "map2_catacombs", "ov_p": Vector3(0.5, 0.5, 0.0), "ov_d": 35.0, "ov_yaw": 28.0, "ov_pit": -48.0, "dt_p": Vector3(9.5, 1.4, -4.5), "dt_d": 16.0, "dt_yaw": -35.0, "dt_pit": -24.0},
+		{"idx": 2, "name": "map3_basilica", "ov_p": Vector3(0.5, 0.6, 0.0), "ov_d": 35.0, "ov_yaw": 28.0, "ov_pit": -48.0, "dt_p": Vector3(3.5, 1.5, 0.0), "dt_d": 15.0, "dt_yaw": 48.0, "dt_pit": -24.0},
+		{"idx": 3, "name": "map4_warp", "ov_p": Vector3(0.5, 0.5, 0.0), "ov_d": 36.5, "ov_yaw": 28.0, "ov_pit": -48.0, "dt_p": Vector3(7.5, 1.5, 0.0), "dt_d": 16.5, "dt_yaw": -42.0, "dt_pit": -25.0},
+	]
+	for sp: Dictionary in specs:
+		var mi: int = int(sp["idx"])
+		var squad_ids: Array = ["azrael_varro", "iolan", "marek", "rusk"]
+		if mi == 2:
+			squad_ids = ["azrael_varro", "marek", "rusk", "soren"]
+		elif mi == 3:
+			squad_ids = ["azrael_varro", "galen", "soren", "iolan"]
+		_qa_switch_mission_heroes(mi, squad_ids)
+		if hud != null:
+			hud.visible = false
+		if markers != null:
+			markers.visible = false
+		if overlay != null:
+			overlay.visible = false
+		camera_rig.focus_world(sp["ov_p"] as Vector3)
+		camera_rig.target_distance = float(sp["ov_d"])
+		camera_rig.target_yaw = deg_to_rad(float(sp["ov_yaw"]))
+		camera_rig.target_pitch = deg_to_rad(float(sp["ov_pit"]))
+		camera_rig.snap_to_targets()
+		await _qa_save_shot("%s/%s_overview.png" % [out_dir, str(sp["name"])])
+
+		camera_rig.focus_world(sp["dt_p"] as Vector3)
+		camera_rig.target_distance = float(sp["dt_d"])
+		camera_rig.target_yaw = deg_to_rad(float(sp["dt_yaw"]))
+		camera_rig.target_pitch = deg_to_rad(float(sp["dt_pit"]))
+		camera_rig.snap_to_targets()
+		await _qa_save_shot("%s/%s_detail.png" % [out_dir, str(sp["name"])])
 
 	get_tree().quit(0)

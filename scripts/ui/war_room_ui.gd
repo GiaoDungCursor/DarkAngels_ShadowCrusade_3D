@@ -10,6 +10,7 @@ var _drop_zone: Vector2i = Vector2i(2, 6)
 
 var _rp_lbl: Label
 var _stars_lbl: Label
+var _sector_map_3d: SectorMap3D = null
 var _sector_map: SectorMapCanvas
 var _minimap: ElevationMinimapCanvas
 var _dossier_title: Label
@@ -185,6 +186,13 @@ func _build_layout() -> void:
 	)
 	header.add_child(btn_codex)
 
+	var btn_cinematics: Button = _make_nav_btn("CINEMATICS")
+	btn_cinematics.pressed.connect(func() -> void:
+		GothicStyle.play_click_safe(self)
+		_codex.open("cutscenes")
+	)
+	header.add_child(btn_cinematics)
+
 	var btn_settings: Button = _make_nav_btn("SETTINGS")
 	btn_settings.pressed.connect(func() -> void:
 		GothicStyle.play_click_safe(self)
@@ -232,9 +240,33 @@ func _build_layout() -> void:
 	mh.add_child(mt)
 	mh.add_child(GothicStyle.make_badge_label("NODE I–IV", GothicStyle.ICE_CYAN_BRIGHT, 9))
 
+	var map_stack: Control = Control.new()
+	map_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_stack.clip_contents = true
+	map_vbox.add_child(map_stack)
+
+	var vp_c: SubViewportContainer = SubViewportContainer.new()
+	vp_c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vp_c.stretch = true
+	vp_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_stack.add_child(vp_c)
+
+	var sub_vp: SubViewport = SubViewport.new()
+	sub_vp.own_world_3d = true
+	sub_vp.world_3d = World3D.new()
+	sub_vp.transparent_bg = true
+	sub_vp.msaa_3d = Viewport.MSAA_2X
+	sub_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp_c.add_child(sub_vp)
+
+	_sector_map_3d = SectorMap3D.new()
+	_sector_map_3d.name = "SectorMap3D"
+	sub_vp.add_child(_sector_map_3d)
+
 	_sector_map = SectorMapCanvas.new()
-	_sector_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_sector_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sector_map.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sector_map.set_map_3d(_sector_map_3d)
 	_sector_map.mission_selected.connect(func(idx: int) -> void:
 		GothicStyle.play_click_safe(self)
 		_selected_mission_idx = idx
@@ -242,7 +274,7 @@ func _build_layout() -> void:
 		_refresh_dossier()
 		_sector_map.set_selected(idx)
 	)
-	map_vbox.add_child(_sector_map)
+	map_stack.add_child(_sector_map)
 
 	# RIGHT: 2-Tab Operation Dossier (Progressive Disclosure)
 	var right_panel: PanelContainer = PanelContainer.new()
@@ -477,6 +509,29 @@ func _build_layout() -> void:
 		_minimap.set_drop_zone(_drop_zone)
 	)
 	mm_v.add_child(_minimap)
+	var legend_row: HBoxContainer = HBoxContainer.new()
+	legend_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	legend_row.add_theme_constant_override("separation", 10)
+	mm_v.add_child(legend_row)
+	for lg: Array in [
+		[GothicStyle.ICE_CYAN, "Drop Zone"],
+		[GothicStyle.GOLD_BRIGHT, "Base/Obj"],
+		[Color(1.0, 0.24, 0.20), "Boss/Foe"],
+		[Color(0.46, 0.40, 0.26), "Bridge"]
+	]:
+		var item_r: HBoxContainer = HBoxContainer.new()
+		item_r.add_theme_constant_override("separation", 3)
+		var sw: ColorRect = ColorRect.new()
+		sw.custom_minimum_size = Vector2(9, 9)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sw.color = lg[0] as Color
+		item_r.add_child(sw)
+		var lt: Label = Label.new()
+		lt.text = str(lg[1])
+		lt.add_theme_font_size_override("font_size", 9)
+		lt.add_theme_color_override("font_color", Color(0.78, 0.88, 0.92))
+		item_r.add_child(lt)
+		legend_row.add_child(item_r)
 
 	# Permanent pinned Launch CTA
 	_launch_btn = Button.new()
@@ -541,6 +596,11 @@ func _refresh_all() -> void:
 	_stars_lbl.text = "STARS %d/12" % stars
 
 	_sector_map.refresh_data(_selected_mission_idx)
+	if _sector_map_3d != null:
+		var flags: Array[bool] = []
+		for i: int in range(4):
+			flags.append(bool(cm.call("is_mission_unlocked", i)) if cm != null else (i == 0))
+		_sector_map_3d.set_state(_selected_mission_idx, flags)
 	_refresh_diff_buttons()
 	_refresh_squad_picker()
 	_refresh_dossier()
@@ -602,7 +662,20 @@ func _refresh_dossier() -> void:
 		if not btpl.is_empty():
 			_boss_portrait.texture = GothicStyle.load_texture_safe(str(btpl.get("portrait", "")))
 			_boss_name_lbl.text = str(btpl.get("name", "")).to_upper()
-			_boss_meta_lbl.text = "HP %d  •  ARM %d  •  %s" % [int(btpl.get("max_hp", 0)), int(btpl.get("armor", 0)), str(btpl.get("telegraph_name", ""))]
+			var active_diff: String = "scout"
+			if has_node("/root/CampaignManager"):
+				active_diff = str((get_node("/root/CampaignManager").get("settings") as Dictionary).get("difficulty", "scout"))
+			var dm: Dictionary = gd.call("get_difficulty_mult", active_diff) as Dictionary
+			var base_b_hp: int = int(btpl.get("max_hp", 0))
+			var eff_b_hp: int = int(round(float(base_b_hp) * float(dm.get("enemy_hp", 1.0))))
+			var hp_str: String = ("HP %d (%s)" % [eff_b_hp, active_diff.capitalize()]) if eff_b_hp != base_b_hp else ("HP %d" % base_b_hp)
+			_boss_meta_lbl.text = "%s  •  ARM %d  •  %s" % [hp_str, int(btpl.get("armor", 0)), str(btpl.get("telegraph_name", ""))]
+	if _sector_map_3d != null:
+		var cm_d: Node = get_node("/root/CampaignManager") if has_node("/root/CampaignManager") else null
+		var fl: Array[bool] = []
+		for i: int in range(4):
+			fl.append(bool(cm_d.call("is_mission_unlocked", i)) if cm_d != null else (i == 0))
+		_sector_map_3d.set_state(_selected_mission_idx, fl)
 
 	var unlocked: bool = true
 	if has_node("/root/CampaignManager"):
@@ -748,8 +821,17 @@ func _refresh_squad_picker() -> void:
 		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		meta.add_child(nl)
 
+		var role_map: Dictionary = {
+			"azrael_varro": "CAPTAIN",
+			"iolan": "PLASMA",
+			"marek": "MEDIC",
+			"rusk": "ASSASSIN",
+			"soren": "HEAVY",
+			"galen": "PSYKER"
+		}
+		var role_txt: String = str(role_map.get(hid, GothicStyle.get_wing_label(wing)))
 		var wl: Label = Label.new()
-		wl.text = "%s • RK%d • HP %d" % [GothicStyle.get_wing_label(wing), int(eff.get("rank", 1)), int(eff.get("max_hp", 0))]
+		wl.text = "%s • RK%d • HP %d" % [role_txt, int(eff.get("rank", 1)), int(eff.get("max_hp", 0))]
 		wl.add_theme_font_size_override("font_size", 8)
 		wl.add_theme_color_override("font_color", GothicStyle.get_wing_color(wing))
 		wl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -804,6 +886,24 @@ func _on_launch_pressed() -> void:
 
 func _check_qa_capture() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if args.has("--qa-capture-armory"):
+		DirAccess.make_dir_recursive_absolute(QA_DIR)
+		var hero_id: String = "azrael_varro"
+		var out_name: String = "/qa_armory_v2.png"
+		for a: String in args:
+			if a.begins_with("--qa-hero="):
+				hero_id = a.substr(10).strip_edges()
+				out_name = "/qa_%s_v2_armory.png" % hero_id
+		_armory.open(hero_id)
+		await get_tree().create_timer(0.85).timeout
+		await RenderingServer.frame_post_draw
+		var img_a: Image = get_viewport().get_texture().get_image()
+		if img_a != null:
+			var pa: String = QA_DIR + out_name
+			img_a.save_png(pa)
+			print("QA_SAVED: ", pa)
+		get_tree().quit(0)
+		return
 	if not args.has("--qa-capture-warroom"):
 		return
 	var tag: String = "v3"
@@ -850,6 +950,10 @@ class SectorMapCanvas extends Control:
 	var _font: Font = null
 	var _hdr_font: Font = null
 	var _stars: Array[Dictionary] = []
+	var _map_3d: SectorMap3D = null
+
+	func set_map_3d(m: SectorMap3D) -> void:
+		_map_3d = m
 
 	func _ready() -> void:
 		_font = GothicStyle.get_ui_font()
@@ -879,6 +983,10 @@ class SectorMapCanvas extends Control:
 		queue_redraw()
 
 	func _get_node_pos(idx: int) -> Vector2:
+		if _map_3d != null and is_instance_valid(_map_3d):
+			var sp: Vector2 = _map_3d.get_planet_screen_pos(idx)
+			if sp.x > 0.0 and sp.y > 0.0:
+				return sp
 		var pad_x: float = clampf(size.x * 0.13, 56.0, 88.0)
 		var pad_y: float = clampf(size.y * 0.11, 52.0, 76.0)
 		var usable_w: float = maxf(60.0, size.x - pad_x * 2.0)
@@ -909,34 +1017,31 @@ class SectorMapCanvas extends Control:
 		var center: Vector2 = size * 0.5
 		var max_r: float = minf(size.x, size.y) * 0.46
 
-		# Deep space slate-blue backing
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.015, 0.032, 0.048, 0.54), true)
-
-		# Subtle twinkling starfield
+		# Transparent cosmic starfield & holographic radar rings behind/over live 3D planets
 		for st: Dictionary in _stars:
 			var tw: float = 0.45 + 0.55 * sin(_t * 1.8 + float(st["phase"]))
 			var sc: Color = st["col"] as Color
-			draw_circle(Vector2(float(st["u"]) * size.x, float(st["v"]) * size.y), float(st["r"]), Color(sc.r, sc.g, sc.b, 0.25 + 0.45 * tw))
+			draw_circle(Vector2(float(st["u"]) * size.x, float(st["v"]) * size.y), float(st["r"]), Color(sc.r, sc.g, sc.b, 0.22 + 0.36 * tw))
 
 		# Holographic Ice-Cyan orbital rings & degree ticks
 		for ring_i: int in range(1, 5):
 			var r: float = max_r * (float(ring_i) / 4.0)
-			draw_arc(center, r, 0.0, TAU, 72, Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.20 if ring_i < 4 else 0.34), 1.0)
+			draw_arc(center, r, 0.0, TAU, 72, Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.12 if ring_i < 4 else 0.24), 1.0)
 		for deg_i: int in range(0, 360, 15):
 			var a: float = deg_to_rad(float(deg_i))
 			var inner_f: float = 0.96 if deg_i % 45 == 0 else 0.982
-			draw_line(center + Vector2(cos(a), sin(a)) * (max_r * inner_f), center + Vector2(cos(a), sin(a)) * max_r, Color(GothicStyle.ICE_CYAN_BRIGHT.r, GothicStyle.ICE_CYAN_BRIGHT.g, GothicStyle.ICE_CYAN_BRIGHT.b, 0.32), 1.2)
-		draw_line(Vector2(18, center.y), Vector2(size.x - 18, center.y), Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.14), 1.0)
-		draw_line(Vector2(center.x, 18), Vector2(center.x, size.y - 18), Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.14), 1.0)
+			draw_line(center + Vector2(cos(a), sin(a)) * (max_r * inner_f), center + Vector2(cos(a), sin(a)) * max_r, Color(GothicStyle.ICE_CYAN_BRIGHT.r, GothicStyle.ICE_CYAN_BRIGHT.g, GothicStyle.ICE_CYAN_BRIGHT.b, 0.24), 1.1)
+		draw_line(Vector2(18, center.y), Vector2(size.x - 18, center.y), Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.08), 1.0)
+		draw_line(Vector2(center.x, 18), Vector2(center.x, size.y - 18), Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.08), 1.0)
 
 		# Soft orbiting radar sweep cone
-		var sweep_ang: float = _t * 0.38
+		var sweep_ang: float = _t * 0.32
 		var sweep_pts: PackedVector2Array = PackedVector2Array([center])
 		for k: int in range(12):
-			var aa: float = sweep_ang - float(k) * 0.035
+			var aa: float = sweep_ang - float(k) * 0.032
 			sweep_pts.append(center + Vector2(cos(aa), sin(aa)) * max_r)
-		draw_colored_polygon(sweep_pts, Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.06))
-		draw_line(center, center + Vector2(cos(sweep_ang), sin(sweep_ang)) * max_r, Color(GothicStyle.ICE_CYAN_BRIGHT.r, GothicStyle.ICE_CYAN_BRIGHT.g, GothicStyle.ICE_CYAN_BRIGHT.b, 0.32), 1.5)
+		draw_colored_polygon(sweep_pts, Color(GothicStyle.ICE_CYAN.r, GothicStyle.ICE_CYAN.g, GothicStyle.ICE_CYAN.b, 0.035))
+		draw_line(center, center + Vector2(cos(sweep_ang), sin(sweep_ang)) * max_r, Color(GothicStyle.ICE_CYAN_BRIGHT.r, GothicStyle.ICE_CYAN_BRIGHT.g, GothicStyle.ICE_CYAN_BRIGHT.b, 0.20), 1.2)
 
 		var gd: Node = get_node("/root/GameData") if has_node("/root/GameData") else null
 		var cm: Node = get_node("/root/CampaignManager") if has_node("/root/CampaignManager") else null
@@ -983,56 +1088,34 @@ class SectorMapCanvas extends Control:
 			var is_hov: bool = (i == _hovered_idx)
 			var pulse: float = 0.5 + 0.5 * sin(_t * 3.8 + float(i))
 
-			# Layered radial nebula halo
-			for layer_i: int in range(3):
-				var gr: float = 48.0 + float(layer_i) * 20.0
-				var ga: float = (0.09 - float(layer_i) * 0.025) * (1.2 if is_sel else (0.95 if unlocked else 0.4))
-				draw_circle(pos, gr, Color(pcol.r, pcol.g, pcol.b, ga))
+			# Live 3D shader globe renders underneath! Overlay ONLY crisp targeting reticles & labels
+			var pr: float = _map_3d.get_planet_screen_radius(i, size.y) if (_map_3d != null and is_instance_valid(_map_3d)) else 38.0
+			draw_arc(pos, pr + 6.0, 0.0, TAU, 40, Color(GothicStyle.ICE_CYAN_BRIGHT.r, GothicStyle.ICE_CYAN_BRIGHT.g, GothicStyle.ICE_CYAN_BRIGHT.b, 0.65 if is_sel else 0.16), 1.8 if is_sel else 1.0)
 
-			# Shaded planet sphere
-			var pr: float = 28.0 if is_sel else (26.0 if is_hov else 24.0)
-			draw_circle(pos, pr, Color(pcol.r * 0.25, pcol.g * 0.25, pcol.b * 0.28, 0.96 if unlocked else 0.55))
-			draw_circle(pos + Vector2(-pr * 0.24, -pr * 0.24), pr * 0.66, Color(pcol.r, pcol.g, pcol.b, 0.78 if unlocked else 0.25))
-			draw_arc(pos, pr + 2.0, 0.0, TAU, 36, GothicStyle.ICE_CYAN_BRIGHT if is_sel else (pcol.lightened(0.2) if unlocked else Color(0.35, 0.42, 0.46)), 2.2 if is_sel else 1.3)
-
-			# Rotating target-lock reticle on selected planet
-			if is_sel:
-				var rot_r: float = pr + 12.0 + pulse * 4.0
+			# Rotating target-lock reticle on selected or hovered planet
+			if is_sel or is_hov:
+				var rot_r: float = pr + 14.0 + pulse * 3.5
 				var base_a: float = _t * 0.85
+				var lock_col: Color = GothicStyle.GOLD_BRIGHT if is_sel else GothicStyle.ICE_CYAN_BRIGHT
 				for bi: int in range(4):
 					var ba: float = base_a + float(bi) * (PI * 0.5)
-					draw_arc(pos, rot_r, ba - 0.34, ba + 0.34, 8, GothicStyle.GOLD_BRIGHT, 2.2)
+					draw_arc(pos, rot_r, ba - 0.32, ba + 0.32, 8, lock_col, 2.2 if is_sel else 1.5)
 
-				# Orbiting Strike Cruiser Swordfall chevron icon
-				var ship_a: float = _t * 0.95 - 0.7
-				var ship_pos: Vector2 = pos + Vector2(cos(ship_a), sin(ship_a)) * (pr + 26.0)
-				var fwd: Vector2 = Vector2(-sin(ship_a), cos(ship_a))
-				var side: Vector2 = Vector2(-fwd.y, fwd.x)
-				var ship_pts: PackedVector2Array = PackedVector2Array([
-					ship_pos + fwd * 10.0,
-					ship_pos - fwd * 6.0 + side * 6.0,
-					ship_pos - fwd * 2.5,
-					ship_pos - fwd * 6.0 - side * 6.0
-				])
-				draw_colored_polygon(ship_pts, GothicStyle.GOLD_BRIGHT)
-
-			var num_s: Vector2 = _hdr_font.get_string_size(romans[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-			draw_string(_hdr_font, pos + Vector2(-num_s.x * 0.5, 5.0), romans[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.98, 0.94))
-
-			# Tag label underneath (clamped inside canvas bounds so narrow panes never clip)
+			# Roman badge tucked cleanly in upper-left corner of title tag (doesn't cover the 3D globe!)
 			var title_txt: String = str(map_data.get("title", "Op %d" % (i + 1))).to_upper()
 			var ts: Vector2 = _hdr_font.get_string_size(title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-			var tag_w: float = ts.x + 16.0
+			var tag_w: float = ts.x + 18.0
 			var tag_x: float = clampf(pos.x - tag_w * 0.5, 8.0, maxf(8.0, size.x - tag_w - 8.0))
-			var tag_r: Rect2 = Rect2(tag_x, pos.y + pr + 14.0, tag_w, 19.0)
+			var tag_y: float = clampf(pos.y + pr + 14.0, 12.0, maxf(12.0, size.y - 44.0))
+			var tag_r: Rect2 = Rect2(tag_x, tag_y, tag_w, 20.0)
 			var tag_cx: float = tag_r.position.x + tag_w * 0.5
-			draw_rect(tag_r, Color(0.03, 0.07, 0.10, 0.92), true)
-			draw_rect(tag_r, GothicStyle.ICE_CYAN_BRIGHT if is_sel else (pcol if unlocked else Color(0.32, 0.38, 0.42)), false, 1.4 if is_sel else 1.0)
-			draw_string(_hdr_font, Vector2(tag_cx - ts.x * 0.5, tag_r.position.y + 13.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GothicStyle.GOLD_BRIGHT if is_sel else GothicStyle.IVORY)
+			draw_rect(tag_r, Color(0.025, 0.06, 0.09, 0.92), true)
+			draw_rect(tag_r, GothicStyle.ICE_CYAN_BRIGHT if is_sel else (pcol if unlocked else Color(0.32, 0.38, 0.42)), false, 1.5 if is_sel else 1.0)
+			draw_string(_hdr_font, Vector2(tag_cx - ts.x * 0.5, tag_r.position.y + 13.5), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, GothicStyle.GOLD_BRIGHT if is_sel else GothicStyle.IVORY)
 
 			var status_txt: String = "LOCKED" if not unlocked else (("★ %d/3" % stars) if cleared else "ACTIVE")
 			var ss: Vector2 = _font.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9)
-			draw_string(_font, Vector2(tag_cx - ss.x * 0.5, tag_r.position.y + 32.0), status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, GothicStyle.GOLD_BRIGHT if cleared else (GothicStyle.ICE_CYAN_BRIGHT if unlocked else GothicStyle.MUTED))
+			draw_string(_font, Vector2(tag_cx - ss.x * 0.5, tag_r.position.y + 33.0), status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, GothicStyle.GOLD_BRIGHT if cleared else (GothicStyle.ICE_CYAN_BRIGHT if unlocked else GothicStyle.MUTED))
 
 
 # ---------- Inner Canvas: 18x14 Elevation & Drop Zone Minimap ----------

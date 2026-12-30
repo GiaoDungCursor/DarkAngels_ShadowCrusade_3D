@@ -18,3 +18,12 @@ __pycache__/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local caches, raw downloaded packs & QA preview dumps
+.cache/
+assets/models/downloaded/
+docs/downloaded_preview/
+docs/models_showcase/
+docs/maps/
+docs/playtest_review/
+docs/media/*.import

@@ -18,6 +18,7 @@ var pending_active_hero_ids: Array[String] = ["azrael_varro", "iolan", "marek", 
 var pending_reserve_hero_ids: Array[String] = ["soren", "galen"]
 var pending_drop_zone: Vector2i = Vector2i(2, 6)
 var last_mission_result: Dictionary = {}
+var cutscene_preview_request: Dictionary = {}
 
 var _game_data_override: Node = null
 
@@ -60,7 +61,8 @@ func _reset_defaults() -> void:
 		"show_threat": true,
 		"show_intents": true,
 		"camera_shake": true,
-		"auto_cutscenes": true
+		"auto_cutscenes": true,
+		"show_tutorial": true
 	}
 	pending_mission_index = 0
 	pending_active_hero_ids = ["azrael_varro", "iolan", "marek", "rusk"]

@@ -5,14 +5,16 @@ signal closed
 
 const TABS: Array[Dictionary] = [
 	{"id": "lore", "label": "CHAPTER LORE"},
+	{"id": "cutscenes", "label": "CUTSCENES"},
 	{"id": "heroes", "label": "HEROES & SKILLS"},
 	{"id": "bestiary", "label": "BESTIARY"},
 	{"id": "tactics", "label": "TACTICS & CONTROLS"}
 ]
 
-var _active_tab: String = "lore"
+var _active_tab: String = "tactics"
 var _tab_buttons: Dictionary = {}
 var _content_vbox: VBoxContainer
+var _cs_director: CutsceneDirector3D = null
 
 
 func _init() -> void:
@@ -22,9 +24,12 @@ func _init() -> void:
 
 func _ready() -> void:
 	_build_ui()
+	_cs_director = CutsceneDirector3D.new()
+	_cs_director.name = "CodexCutsceneDirector"
+	add_child(_cs_director)
 
 
-func open(initial_tab: String = "lore") -> void:
+func open(initial_tab: String = "tactics") -> void:
 	_active_tab = initial_tab
 	_refresh_tab()
 	visible = true
@@ -122,6 +127,8 @@ func _refresh_tab() -> void:
 	match _active_tab:
 		"lore":
 			_populate_lore()
+		"cutscenes":
+			_populate_cutscenes()
 		"heroes":
 			_populate_heroes()
 		"bestiary":
@@ -155,11 +162,24 @@ func _make_entry_card(title_text: String, body_text: String, accent: Color = Got
 
 func _populate_lore() -> void:
 	_content_vbox.add_child(_make_entry_card(
-		"THE FIRST LEGION — SHADOW CRUSADE",
+		"THE FIRST LEGION — THE ECHO OF CALIBAN",
 		"Aboard the strike cruiser Swordfall, elements of the Fourth Company, Deathwing Terminators, and Ravenwing outriders converge upon the fractured Caliban Echo Sector. Four war-torn theaters hold the key to purging an Ork WAAAGH!, a Genestealer Broodlord infestation, and the sinister hand of Fallen Lord Malakor.",
 		GothicStyle.GOLD,
 		"ARCHIVE I"
 	))
+	_content_vbox.add_child(GothicStyle.make_section_title("CAMPAIGN CHRONICLE — ACTS I–IV", 14, GothicStyle.ICE_CYAN_BRIGHT))
+	var chapters: Array = StoryScript.get_codex_story_chapters()
+	var cm_lore: Node = get_node("/root/CampaignManager") if is_inside_tree() and has_node("/root/CampaignManager") else null
+	for ci: int in range(chapters.size()):
+		var ch: Dictionary = chapters[ci] as Dictionary
+		var unlocked_act: bool = (ci == 0) or (cm_lore != null and bool(cm_lore.call("is_mission_unlocked", ci)))
+		var ch_body: String = str(ch.get("body", "")) if unlocked_act else "[CLASSIFIED — CLEAR PREVIOUS OPERATION TO DECRYPT ARCHIVE]"
+		_content_vbox.add_child(_make_entry_card(
+			str(ch.get("title", "")),
+			ch_body,
+			ch.get("color", GothicStyle.GOLD) as Color if unlocked_act else GothicStyle.MUTED,
+			str(ch.get("badge", "ACT")) if unlocked_act else "LOCKED"
+		))
 	var gd: Node = _get_gd()
 	if gd != null:
 		var entries: Array = gd.call("get_codex_entries")
@@ -189,6 +209,94 @@ func _populate_lore() -> void:
 					m.get("accent_color", GothicStyle.GOLD),
 					str(m.get("theme", "")).replace("_", " ").to_upper()
 				))
+
+
+func _populate_cutscenes() -> void:
+	_content_vbox.add_child(_make_entry_card(
+		"CUTSCENE THEATER — 14 CAMPAIGN SCENES",
+		"Watch the full story arc of Dark Angels: Shadow Crusade. Storyboard scenes play immediately over artwork; 3D scenes launch live inside the battle diorama and return cleanly here when finished or skipped. Press ENTER to advance lines, or SPACE / ESC to skip.",
+		GothicStyle.GOLD_BRIGHT,
+		"THEATER"
+	))
+
+	var catalog: Array[Dictionary] = StoryScript.get_theater_catalog()
+	for entry: Dictionary in catalog:
+		var sid: String = str(entry.get("id", ""))
+		var mode: String = str(entry.get("mode", "3d"))
+		var m_idx: int = int(entry.get("mission_idx", 0))
+		var accent: Color = entry.get("accent_color", GothicStyle.GOLD) as Color
+		var is_sb: bool = (mode == "storyboard")
+		var speakers_arr: Array = entry.get("speakers", []) as Array
+		var cast_list: PackedStringArray = PackedStringArray()
+		for sp: Variant in speakers_arr:
+			cast_list.append(str(sp))
+
+		var card: PanelContainer = PanelContainer.new()
+		card.add_theme_stylebox_override("panel", GothicStyle.make_panel_style(0.88, Color(accent.r, accent.g, accent.b, 0.78), 1, 4, Color(0.04, 0.06, 0.08)))
+		_content_vbox.add_child(card)
+
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		card.add_child(row)
+
+		var info: VBoxContainer = VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 4)
+		row.add_child(info)
+
+		var hdr: HBoxContainer = HBoxContainer.new()
+		hdr.add_theme_constant_override("separation", 8)
+		info.add_child(hdr)
+		hdr.add_child(GothicStyle.make_badge_label(str(entry.get("act_label", "")), accent, 9))
+		var tl: Label = GothicStyle.make_section_title(str(entry.get("title", "")), 14, accent.lightened(0.24))
+		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr.add_child(tl)
+		hdr.add_child(GothicStyle.make_badge_label("%d SHOTS" % int(entry.get("shot_count", 1)), GothicStyle.ICE_CYAN_BRIGHT, 9))
+
+		var syn: Label = Label.new()
+		syn.text = str(entry.get("synopsis", ""))
+		syn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		syn.add_theme_font_size_override("font_size", 12)
+		syn.add_theme_color_override("font_color", GothicStyle.IVORY)
+		info.add_child(syn)
+
+		var cast_lbl: Label = Label.new()
+		cast_lbl.text = "Cast: " + ", ".join(cast_list)
+		cast_lbl.add_theme_font_size_override("font_size", 10)
+		cast_lbl.add_theme_color_override("font_color", GothicStyle.MUTED)
+		info.add_child(cast_lbl)
+
+		var watch_btn: Button = Button.new()
+		watch_btn.text = "WATCH" if is_sb else "WATCH 3D"
+		watch_btn.custom_minimum_size = Vector2(116, 40)
+		watch_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		GothicStyle.apply_chamfer_button_theme(watch_btn, is_sb, false, 11)
+		watch_btn.pressed.connect(_on_watch_cutscene.bind(sid, mode, m_idx))
+		row.add_child(watch_btn)
+
+
+func _on_watch_cutscene(scene_id: String, mode: String, mission_idx: int) -> void:
+	GothicStyle.play_click_safe(self)
+	if mode == "storyboard":
+		if _cs_director != null and not _cs_director.is_playing:
+			_cs_director.play_storyboard(scene_id)
+		return
+	var cm: Node = get_node_or_null("/root/CampaignManager")
+	var ret_path: String = "res://scenes/war_room.tscn"
+	if get_tree().current_scene != null and not get_tree().current_scene.scene_file_path.is_empty():
+		ret_path = get_tree().current_scene.scene_file_path
+	if cm != null:
+		cm.set("cutscene_preview_request", {
+			"scene_id": scene_id,
+			"mission_idx": mission_idx,
+			"return_scene": ret_path
+		})
+	visible = false
+	if has_node("/root/SceneTransition"):
+		get_node("/root/SceneTransition").call("transition_to_scene", "res://scenes/battlefield.tscn", "LOADING CINEMATIC...", true)
+	else:
+		get_tree().change_scene_to_file("res://scenes/battlefield.tscn")
 
 
 func _populate_heroes() -> void:
@@ -395,6 +503,8 @@ func _populate_tactics() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+	if not visible or (_cs_director != null and _cs_director.is_playing):
+		return
+	if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		close()

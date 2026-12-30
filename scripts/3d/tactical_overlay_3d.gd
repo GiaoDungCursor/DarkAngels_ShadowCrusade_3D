@@ -12,7 +12,7 @@ var _shields_root: Node3D = null
 
 var _quad_mesh: PlaneMesh = null
 var _bead_mesh: SphereMesh = null
-var _shield_mesh: PrismMesh = null
+var _shield_mesh: TorusMesh = null
 var _arc_seg_mesh: CylinderMesh = null
 var _path_seg_mesh: CylinderMesh = null
 var _intent_ring_mesh: TorusMesh = null
@@ -45,8 +45,11 @@ func _ready() -> void:
 	_bead_mesh.radial_segments = 10
 	_bead_mesh.rings = 6
 
-	_shield_mesh = PrismMesh.new()
-	_shield_mesh.size = Vector3(0.42, 0.42, 0.08)
+	_shield_mesh = TorusMesh.new()
+	_shield_mesh.inner_radius = 0.66
+	_shield_mesh.outer_radius = 0.74
+	_shield_mesh.rings = 32
+	_shield_mesh.ring_segments = 8
 
 	_arc_seg_mesh = CylinderMesh.new()
 	_arc_seg_mesh.top_radius = 0.028
@@ -502,18 +505,19 @@ func _build_enemy_intents(engine: BattleEngine, locked_slam_tiles: Dictionary = 
 
 func _build_shield_indicators(engine: BattleEngine) -> void:
 	var shield_mat: StandardMaterial3D = StandardMaterial3D.new()
-	shield_mat.albedo_color = Color(0.24, 0.92, 1.0, 0.82)
+	shield_mat.albedo_color = Color(0.26, 0.92, 1.0, 0.72)
 	shield_mat.emission_enabled = true
-	shield_mat.emission = Color(0.24, 0.92, 1.0)
-	shield_mat.emission_energy_multiplier = 2.6
+	shield_mat.emission = Color(0.26, 0.92, 1.0)
+	shield_mat.emission_energy_multiplier = 2.0
 	shield_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shield_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	for sp: Vector2i in engine.get_shielded_heroes():
 		var wp: Vector3 = GameData.grid_to_world(sp, engine.get_tile_elevation(sp))
 		var sh: MeshInstance3D = MeshInstance3D.new()
 		sh.mesh = _shield_mesh
 		sh.material_override = shield_mat
-		sh.position = wp + Vector3(0.0, 1.45, 0.82)
-		sh.rotation_degrees = Vector3(0, 0, 180)
+		sh.position = wp + Vector3(0.0, 0.24, 0.0)
+		sh.scale = Vector3(1.0, 0.45, 1.0)
 		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_shields_root.add_child(sh)

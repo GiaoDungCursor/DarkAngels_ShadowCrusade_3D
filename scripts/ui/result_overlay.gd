@@ -9,6 +9,10 @@ signal main_menu_requested
 var _title_lbl: Label
 var _subtitle_lbl: Label
 var _stars_lbl: Label
+var _debrief_panel: PanelContainer
+var _debrief_speaker_lbl: Label
+var _debrief_quote_lbl: Label
+var _debrief_hook_lbl: Label
 var _stats_grid: GridContainer
 var _xp_hbox: HBoxContainer
 var _next_btn: Button
@@ -72,6 +76,36 @@ func _build_ui() -> void:
 	root.add_child(_stars_lbl)
 
 	root.add_child(GothicStyle.make_divider(GothicStyle.GOLD_DARK, 1))
+
+	_debrief_panel = PanelContainer.new()
+	var dsb: StyleBoxFlat = GothicStyle.make_panel_style(0.88, GothicStyle.GOLD_DARK, 1, 6, Color(0.04, 0.06, 0.08))
+	dsb.content_margin_left = 14
+	dsb.content_margin_right = 14
+	dsb.content_margin_top = 8
+	dsb.content_margin_bottom = 8
+	_debrief_panel.add_theme_stylebox_override("panel", dsb)
+	root.add_child(_debrief_panel)
+
+	var dv: VBoxContainer = VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 3)
+	_debrief_panel.add_child(dv)
+
+	_debrief_speaker_lbl = Label.new()
+	_debrief_speaker_lbl.add_theme_font_override("font", GothicStyle.get_header_font())
+	_debrief_speaker_lbl.add_theme_font_size_override("font_size", 10)
+	_debrief_speaker_lbl.add_theme_color_override("font_color", GothicStyle.GOLD_BRIGHT)
+	dv.add_child(_debrief_speaker_lbl)
+
+	_debrief_quote_lbl = Label.new()
+	_debrief_quote_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_debrief_quote_lbl.add_theme_font_size_override("font_size", 13)
+	_debrief_quote_lbl.add_theme_color_override("font_color", GothicStyle.IVORY)
+	dv.add_child(_debrief_quote_lbl)
+
+	_debrief_hook_lbl = Label.new()
+	_debrief_hook_lbl.add_theme_font_size_override("font_size", 10)
+	_debrief_hook_lbl.add_theme_color_override("font_color", GothicStyle.ICE_CYAN_BRIGHT)
+	dv.add_child(_debrief_hook_lbl)
 
 	_stats_grid = GridContainer.new()
 	_stats_grid.columns = 5
@@ -215,6 +249,20 @@ func show_result(victory: bool, summary: Dictionary) -> void:
 		v.add_child(xl)
 
 	var mission_idx: int = int(summary.get("mission_index", 0))
+	var debrief: Dictionary = StoryScript.get_debrief(mission_idx, victory)
+	var db_col: Color = debrief.get("color", border_col) as Color
+	if _debrief_panel != null:
+		var d_sb: StyleBoxFlat = GothicStyle.make_panel_style(0.88, db_col, 1, 6, Color(0.04, 0.06, 0.08))
+		d_sb.content_margin_left = 14
+		d_sb.content_margin_right = 14
+		d_sb.content_margin_top = 8
+		d_sb.content_margin_bottom = 8
+		_debrief_panel.add_theme_stylebox_override("panel", d_sb)
+		_debrief_speaker_lbl.text = str(debrief.get("speaker", "DEBRIEF"))
+		_debrief_speaker_lbl.add_theme_color_override("font_color", db_col.lightened(0.24))
+		_debrief_quote_lbl.text = str(debrief.get("quote", ""))
+		_debrief_hook_lbl.text = str(debrief.get("next_hook", ""))
+
 	var can_next: bool = victory and mission_idx + 1 < 4
 	_next_btn.visible = can_next
 	visible = true

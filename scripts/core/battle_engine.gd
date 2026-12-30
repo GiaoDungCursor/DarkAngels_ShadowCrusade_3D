@@ -12,6 +12,8 @@ signal log_added(entry: Dictionary)
 signal action_rejected(reason: String, tile: Vector2i)
 signal pod_activated(pod_id: int, enemy_count: int)
 signal unit_executed(hero_uid: String, target_pos: Vector2i, is_kill: bool)
+signal story_beat_triggered(beat_id: String)
+signal all_enemies_cleared(directive_text: String, focus_pos: Vector2i)
 
 const HERO_BASE_AP: int = 3
 const MAX_COMMAND_POINTS: int = 10
@@ -92,6 +94,8 @@ var _cleared_drop_tiles: Array[Vector2i] = []
 var _enemy_turn_hit_counts: Dictionary = {}
 var _enemy_overwatch_triggered_this_turn: Dictionary = {}
 var _activated_pods: Dictionary = {}
+var _triggered_story_beats: Dictionary = {}
+var _enemy_clear_announced: bool = false
 
 
 func _init() -> void:
@@ -173,6 +177,8 @@ func start_mission(
 	_enemy_turn_hit_counts.clear()
 	_enemy_overwatch_triggered_this_turn.clear()
 	_activated_pods.clear()
+	_triggered_story_beats.clear()
+	_enemy_clear_announced = false
 
 	selected_hero_index = 0
 	selected_reserve_index = -1
@@ -456,6 +462,97 @@ func get_tile_elevation(pos: Vector2i) -> int:
 	return TP.get_elevation(map_data, pos)
 
 
+func _is_hero_controllable(h: Dictionary) -> bool:
+	return not h.is_empty() and bool(h.get("alive", false)) and bool(h.get("deployed", false)) and not bool(h.get("extracted", false))
+
+
+func _ensure_valid_selected_hero() -> void:
+	if selected_hero_index >= 0 and selected_hero_index < squad.size() and _is_hero_controllable(squad[selected_hero_index]):
+		return
+	var start_idx: int = maxi(0, selected_hero_index)
+	var found_idx: int = -1
+	for step: int in range(squad.size()):
+		var idx: int = (start_idx + step) % squad.size()
+		var h: Dictionary = squad[idx]
+		if _is_hero_controllable(h) and int(h.get("ap", 0)) > 0:
+			found_idx = idx
+			break
+	if found_idx < 0:
+		for step: int in range(squad.size()):
+			var idx: int = (start_idx + step) % squad.size()
+			if _is_hero_controllable(squad[idx]):
+				found_idx = idx
+				break
+	if found_idx >= 0:
+		selected_hero_index = found_idx
+		selected_skill_id = ""
+		selected_reserve_index = -1
+		action_mode = "move"
+	elif not reserve_squad.is_empty() and command_points >= RESERVE_DROP_CP_COST:
+		selected_skill_id = ""
+		selected_reserve_index = 0
+		action_mode = "deploy_reserve"
+
+
+func _count_remaining_extractable_heroes() -> int:
+	var count: int = 0
+	for h: Dictionary in squad:
+		if _is_hero_controllable(h):
+			count += 1
+	if command_points >= RESERVE_DROP_CP_COST:
+		count += reserve_squad.size()
+	return count
+
+
+func are_all_enemies_dead() -> bool:
+	return _all_enemies_dead()
+
+
+func get_remaining_objective_directive() -> Dictionary:
+	var focus_pos: Vector2i = Vector2i(-1, -1)
+	var obj_type: String = str(map_data.get("objective_type", ""))
+	if not active_bases.is_empty():
+		focus_pos = active_bases[0]
+		var plural: String = "S" if active_bases.size() > 1 else ""
+		return {"text": "DESTROY %d ORK BASE%s" % [active_bases.size(), plural], "focus_pos": focus_pos}
+	var struct_left: int = 0
+	var struct_label: String = "OBJECTIVE"
+	for obj: Dictionary in objectives:
+		if not bool(obj.get("completed", false)) and str(obj.get("type", "")) == "destroy_structure":
+			if focus_pos.x < 0:
+				focus_pos = obj.get("pos", Vector2i(-1, -1)) as Vector2i
+				struct_label = str(obj.get("label", "OBJECTIVE")).to_upper()
+			struct_left += 1
+	if struct_left > 0:
+		var plural_s: String = "S" if struct_left > 1 else ""
+		return {"text": "DESTROY %d %s%s" % [struct_left, struct_label, plural_s], "focus_pos": focus_pos}
+	if obj_type == "recover_cipher_and_extract":
+		if not relic_recovered:
+			for obj: Dictionary in objectives:
+				if not bool(obj.get("completed", false)) and str(obj.get("type", "")) == "cipher":
+					focus_pos = obj.get("pos", Vector2i(-1, -1)) as Vector2i
+					break
+			return {"text": "RECOVER FALLEN CIPHER", "focus_pos": focus_pos}
+		var sel_h: Dictionary = get_selected_hero()
+		var hpos: Vector2i = sel_h.get("pos", Vector2i(0, 0)) as Vector2i
+		var best_dist: int = 99999
+		for y: int in range(TP.MAP_HEIGHT):
+			for x: int in range(TP.MAP_WIDTH):
+				var p: Vector2i = Vector2i(x, y)
+				if get_tile_kind(p) == "extraction":
+					var d: int = TP.manhattan(hpos, p)
+					if d < best_dist:
+						best_dist = d
+						focus_pos = p
+		return {"text": "EXTRACT HEROES (%d/2)" % mini(2, extracted_heroes.size()), "focus_pos": focus_pos}
+	if not boss_defeated and not str(map_data.get("boss_kind", "")).is_empty():
+		for e: Dictionary in enemies:
+			if bool(e.get("alive", false)) and bool(e.get("is_boss", false)):
+				focus_pos = e.get("pos", Vector2i(-1, -1)) as Vector2i
+				return {"text": "SLAY %s" % str(e.get("name", "BOSS")).to_upper(), "focus_pos": focus_pos}
+	return {"text": "FINISH REMAINING OBJECTIVES", "focus_pos": focus_pos}
+
+
 func select_hero(idx: int) -> void:
 	if idx < 0 or idx >= squad.size():
 		return
@@ -602,6 +699,13 @@ func handle_tile_tap(pos: Vector2i) -> void:
 		select_hero(clicked_hero_idx)
 		return
 
+	if not _is_hero_controllable(get_selected_hero()):
+		if not reserve_squad.is_empty() and command_points >= RESERVE_DROP_CP_COST:
+			action_rejected.emit("Deploy a Reserve Marine [PODS] (2 CP)!", pos)
+		else:
+			action_rejected.emit("Select an active Battle-Brother!", pos)
+		return
+
 	var enemy: Dictionary = get_enemy_at(pos)
 	var is_destructible_tile: bool = _is_destroyable_structure_at(pos)
 	if not enemy.is_empty():
@@ -656,7 +760,7 @@ func get_effective_move_range(hero: Dictionary) -> int:
 
 func get_reachable_tiles() -> Array[Vector2i]:
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)) or int(hero.get("ap", 0)) <= 0:
+	if not _is_hero_controllable(hero) or int(hero.get("ap", 0)) <= 0:
 		return []
 	var occ: Dictionary = _get_occupied_positions(str(hero.get("uid", "")))
 	return TP.get_reachable_tiles(map_data, tile_overrides, hero["pos"], get_effective_move_range(hero), occ)
@@ -678,7 +782,7 @@ func _get_effective_range_to(attacker_pos: Vector2i, base_range: int, target_pos
 func get_attackable_tiles() -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)) or int(hero.get("ap", 0)) <= 0:
+	if not _is_hero_controllable(hero) or int(hero.get("ap", 0)) <= 0:
 		return out
 
 	var origin: Vector2i = hero["pos"]
@@ -727,7 +831,8 @@ func get_attackable_tiles() -> Array[Vector2i]:
 					if not get_enemy_at(p).is_empty() or _is_destroyable_structure_at(p):
 						out.append(p)
 				else:
-					out.append(p)
+					if get_tile_kind(p) != "chasm" and get_tile_kind(p) != "wall":
+						out.append(p)
 		return out
 
 	var base_range: int = int(hero.get("weapon_range", 4))
@@ -1034,7 +1139,7 @@ func attack_basic(target_pos: Vector2i) -> bool:
 	if mission_status != "active" or phase != "squad":
 		return false
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	if int(hero.get("ap", 0)) <= 0:
 		action_rejected.emit("Not enough AP", target_pos)
@@ -1115,7 +1220,7 @@ func use_skill(target_pos: Vector2i) -> bool:
 	if mission_status != "active" or phase != "squad":
 		return false
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	var sk: Dictionary = get_selected_skill()
 	if sk.is_empty():
@@ -1189,7 +1294,7 @@ func use_skill(target_pos: Vector2i) -> bool:
 				"from": origin,
 				"to": origin,
 				"tiles": aoe_tiles,
-				"text": "LION'S LITANY! +15 SHIELD",
+				"text": "LION'S LITANY! +1 AP • +15 SHD",
 				"color": sk_color,
 				"is_crit": false
 			})
@@ -1544,7 +1649,7 @@ func _knockback_enemy(enemy_idx: int, from_pos: Vector2i, dist: int) -> void:
 
 func set_overwatch() -> bool:
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)) or int(hero.get("ap", 0)) <= 0:
+	if not _is_hero_controllable(hero) or int(hero.get("ap", 0)) <= 0:
 		return false
 	_undo_move_state.clear()
 	hero["ap"] = maxi(0, int(hero["ap"]) - 1)
@@ -1574,7 +1679,7 @@ func use_med_stim() -> bool:
 	if mission_status != "active" or phase != "squad":
 		return false
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	var hero_pos: Vector2i = hero["pos"]
 	if int(hero.get("med_stim_cd", 0)) > 0:
@@ -1616,7 +1721,7 @@ func use_med_stim() -> bool:
 
 func plant_bomb(pos: Vector2i) -> bool:
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	if int(hero.get("ap", 0)) <= 0:
 		action_rejected.emit("Not enough AP", pos)
@@ -1654,7 +1759,7 @@ func plant_bomb(pos: Vector2i) -> bool:
 
 func deploy_beacon(pos: Vector2i) -> bool:
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	if _beacon_deployed_this_turn:
 		action_rejected.emit("Drop Beacon already deployed this turn", pos)
@@ -1785,7 +1890,7 @@ func execute_enemy(target_pos: Vector2i) -> bool:
 	if mission_status != "active" or phase != "squad":
 		return false
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	var ei: int = _find_enemy_index_at(target_pos)
 	if ei < 0:
@@ -1875,7 +1980,7 @@ func use_aegis_shield() -> bool:
 	if mission_status != "active" or phase != "squad":
 		return false
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	var hpos: Vector2i = hero["pos"] as Vector2i
 	var cd_left: int = int(hero.get("aegis_cd", 0))
@@ -1917,7 +2022,7 @@ func toggle_force_strike() -> bool:
 	if mission_status != "active" or phase != "squad":
 		return false
 	var hero: Dictionary = get_selected_hero()
-	if hero.is_empty() or not bool(hero.get("alive", false)):
+	if not _is_hero_controllable(hero):
 		return false
 	var armed: bool = bool(hero.get("force_strike_armed", false))
 	if armed:
@@ -2082,6 +2187,7 @@ func finish_enemy_turn() -> void:
 	_check_mission_end()
 
 	if mission_status == "active":
+		_ensure_valid_selected_hero()
 		phase = "squad"
 		phase_changed.emit("squad", turn_number, "TURN %d — SQUAD PHASE" % turn_number)
 	state_changed.emit()
@@ -2622,6 +2728,8 @@ func _apply_damage_to_hero(hero_idx: int, amount: int, _is_hazard: bool, source_
 			h["alive"] = false
 			_add_log("%s has FALLEN!" % str(h["name"]), Color(1.0, 0.22, 0.22))
 	squad[hero_idx] = h
+	if not bool(h.get("alive", false)):
+		_ensure_valid_selected_hero()
 
 
 func _damage_structure_at(pos: Vector2i, dmg: int) -> void:
@@ -2705,6 +2813,7 @@ func _check_extraction(hero_idx: int, pos: Vector2i) -> void:
 			squad[hero_idx] = h
 			extracted_heroes.append(str(h["id"]))
 			_add_log("%s extracted with the Strike Cruiser!" % str(h["name"]), Color(0.45, 0.98, 0.72))
+			_ensure_valid_selected_hero()
 
 
 func _check_mission_end() -> void:
@@ -2720,7 +2829,7 @@ func _check_mission_end() -> void:
 		"destroy_beacon_and_boss":
 			victory = _all_structure_objectives_done() and boss_defeated
 		"recover_cipher_and_extract":
-			victory = relic_recovered and extracted_heroes.size() >= 2
+			victory = relic_recovered and (extracted_heroes.size() >= 2 or (extracted_heroes.size() >= 1 and _count_remaining_extractable_heroes() == 0))
 		"destroy_relays_and_boss":
 			victory = _all_structure_objectives_done() and boss_defeated
 		_:
@@ -2733,13 +2842,65 @@ func _check_mission_end() -> void:
 	# Check defeat: all deployed heroes dead AND cannot drop reserves
 	var any_alive_deployed: bool = false
 	for h: Dictionary in squad:
-		if bool(h.get("alive", false)) and bool(h.get("deployed", false)) and not bool(h.get("extracted", false)):
+		if _is_hero_controllable(h):
 			any_alive_deployed = true
 			break
 	if not any_alive_deployed:
 		var can_drop: bool = (not reserve_squad.is_empty() and command_points >= RESERVE_DROP_CP_COST)
 		if not can_drop and extracted_heroes.size() < 2:
 			_finish_mission(false)
+			return
+
+	# Post-enemy-clear Sector Sweep Assist: refill squad AP to 3/3 and announce remaining objectives once
+	if _all_enemies_dead() and not _enemy_clear_announced and not enemies.is_empty():
+		_enemy_clear_announced = true
+		for i: int in range(squad.size()):
+			var h_c: Dictionary = squad[i]
+			if _is_hero_controllable(h_c):
+				h_c["ap"] = maxi(int(h_c.get("ap", 0)), int(h_c.get("max_ap", HERO_BASE_AP)))
+				squad[i] = h_c
+		_ensure_valid_selected_hero()
+		var dir_info: Dictionary = get_remaining_objective_directive()
+		var dir_text: String = str(dir_info.get("text", "FINISH REMAINING OBJECTIVES"))
+		var dir_pos: Vector2i = dir_info.get("focus_pos", Vector2i(-1, -1)) as Vector2i
+		_add_log("ALL HOSTILES PURGED! Squad AP refilled — %s" % dir_text, Color(1.0, 0.88, 0.28))
+		all_enemies_cleared.emit(dir_text, dir_pos)
+
+	_check_story_beats()
+
+
+func _is_boss_wounded(threshold_ratio: float) -> bool:
+	for e: Dictionary in enemies:
+		if bool(e.get("is_boss", false)) and bool(e.get("alive", false)):
+			var max_hp_v: int = maxi(1, int(e.get("max_hp", 1)))
+			if float(int(e.get("hp", max_hp_v))) / float(max_hp_v) <= threshold_ratio:
+				return true
+	return false
+
+
+func _emit_story_beat_once(beat_id: String) -> void:
+	if _triggered_story_beats.has(beat_id):
+		return
+	_triggered_story_beats[beat_id] = true
+	story_beat_triggered.emit(beat_id)
+
+
+func _check_story_beats() -> void:
+	if mission_status != "active":
+		return
+	match mission_index:
+		0:
+			if (active_bases.is_empty() and not boss_defeated) or _is_boss_wounded(0.60):
+				_emit_story_beat_once("op1_mid_bases")
+		1:
+			if (_all_structure_objectives_done() and not boss_defeated) or _is_boss_wounded(0.60):
+				_emit_story_beat_once("op2_mid_beacon")
+		2:
+			if relic_recovered:
+				_emit_story_beat_once("op3_mid_cipher")
+		3:
+			if (_all_structure_objectives_done() and not boss_defeated) or _is_boss_wounded(0.60):
+				_emit_story_beat_once("op4_mid_relays")
 
 
 func _all_structure_objectives_done() -> bool:

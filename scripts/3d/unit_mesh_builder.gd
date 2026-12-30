@@ -139,7 +139,24 @@ static func build_unit(data: Dictionary, is_hero: bool) -> Dictionary:
 	var anim_player: AnimationPlayer = null
 	var anim_map: Dictionary = {}
 	var joints: Dictionary = {}
-	var target_h: float = 2.85 if is_boss else (2.10 if is_hero else 1.95)
+	var target_h: float = 1.95
+	match unit_id:
+		"fallen_lord":
+			target_h = 2.68
+		"soren":
+			target_h = 2.18
+		"azrael_varro":
+			target_h = 2.16
+		"chaos_havoc":
+			target_h = 2.14
+		"marek":
+			target_h = 2.12
+		"iolan", "rusk", "galen":
+			target_h = 2.10
+		"heretic_astartes":
+			target_h = 2.06
+		_:
+			target_h = 2.85 if is_boss else (2.10 if is_hero else 1.95)
 	var aura_col: Color = accent_col
 	var aura_energy: float = 0.0
 
@@ -1201,8 +1218,10 @@ static func _get_relative_xform(node: Node3D, root: Node3D) -> Transform3D:
 
 
 static func _normalize_custom_model(model: Node3D, target_h: float, hit_meshes: Array) -> void:
-	var aabb: AABB = AABB()
+	var full_aabb: AABB = AABB()
+	var body_aabb: AABB = AABB()
 	var has_any: bool = false
+	var has_body: bool = false
 	var stack: Array[Node] = [model]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
@@ -1214,16 +1233,24 @@ static func _normalize_custom_model(model: Node3D, target_h: float, hit_meshes: 
 				var rel_xf: Transform3D = _get_relative_xform(mi, model)
 				var a: AABB = rel_xf * mi.mesh.get_aabb()
 				if not has_any:
-					aabb = a
+					full_aabb = a
 					has_any = true
 				else:
-					aabb = aabb.merge(a)
+					full_aabb = full_aabb.merge(a)
+				var n_name: String = str(mi.name)
+				if not n_name.begins_with("WPN_") and not n_name.begins_with("DEC_IronHalo") and not n_name.begins_with("DEC_Crest_"):
+					if not has_body:
+						body_aabb = a
+						has_body = true
+					else:
+						body_aabb = body_aabb.merge(a)
 		for ch: Node in cur.get_children():
 			stack.append(ch)
-	if has_any and aabb.size.y > 0.001:
-		var s: float = target_h / aabb.size.y
+	if has_any and full_aabb.size.y > 0.001:
+		var ref_h: float = body_aabb.size.y if (has_body and body_aabb.size.y > 0.5) else full_aabb.size.y
+		var s: float = target_h / ref_h
 		model.scale = Vector3.ONE * s
-		model.position = Vector3(0.0, -aabb.position.y * s, 0.0)
+		model.position = Vector3(0.0, -full_aabb.position.y * s, 0.0)
 
 
 static func _find_animation_player(root: Node) -> AnimationPlayer:
@@ -1255,8 +1282,24 @@ static func _build_anim_map(ap: AnimationPlayer) -> Dictionary:
 			out["cast"] = name_str
 		elif low == "idle" and not out.has("idle"):
 			out["idle"] = name_str
-		elif (low == "walk" or low == "run") and not out.has("walk"):
+		elif low == "idle_combat" and not out.has("idle_combat"):
+			out["idle_combat"] = name_str
+		elif low == "overwatch" and not out.has("overwatch"):
+			out["overwatch"] = name_str
+		elif low == "reload" and not out.has("reload"):
+			out["reload"] = name_str
+		elif low == "victory" and not out.has("victory"):
+			out["victory"] = name_str
+		elif low == "land" and not out.has("land"):
+			out["land"] = name_str
+		elif low == "melee_alt" and not out.has("melee_alt"):
+			out["melee_alt"] = name_str
+		elif low == "death_fall" and not out.has("death_fall"):
+			out["death_fall"] = name_str
+		elif low == "walk" and not out.has("walk"):
 			out["walk"] = name_str
+		elif low == "run" and not out.has("run"):
+			out["run"] = name_str
 		elif low == "stun" and not out.has("stun"):
 			out["stun"] = name_str
 		elif low == "execute" and not out.has("execute"):
@@ -1279,8 +1322,24 @@ static func _build_anim_map(ap: AnimationPlayer) -> Dictionary:
 			out["cast"] = name_str
 		elif not out.has("idle") and "idle" in low:
 			out["idle"] = name_str
-		elif not out.has("walk") and ("walk" in low or "run" in low):
+		elif not out.has("idle_combat") and "idle_combat" in low:
+			out["idle_combat"] = name_str
+		elif not out.has("overwatch") and "overwatch" in low:
+			out["overwatch"] = name_str
+		elif not out.has("reload") and "reload" in low:
+			out["reload"] = name_str
+		elif not out.has("victory") and "victory" in low:
+			out["victory"] = name_str
+		elif not out.has("land") and "land" in low:
+			out["land"] = name_str
+		elif not out.has("melee_alt") and "melee_alt" in low:
+			out["melee_alt"] = name_str
+		elif not out.has("death_fall") and "death_fall" in low:
+			out["death_fall"] = name_str
+		elif not out.has("walk") and "walk" in low:
 			out["walk"] = name_str
+		elif not out.has("run") and "run" in low:
+			out["run"] = name_str
 		elif not out.has("stun") and "stun" in low:
 			out["stun"] = name_str
 		elif not out.has("execute") and "exec" in low:
@@ -1291,6 +1350,9 @@ static func _build_anim_map(ap: AnimationPlayer) -> Dictionary:
 			out["death"] = name_str
 		elif substr_attack.is_empty() and "attack" in low:
 			substr_attack = name_str
+
+	if not out.has("walk") and out.has("run"):
+		out["walk"] = out["run"]
 
 	if not out.has("melee"):
 		for name_str: String in clips:

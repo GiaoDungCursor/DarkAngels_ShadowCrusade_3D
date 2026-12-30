@@ -276,14 +276,14 @@ func _build_3d_turntable(parent: VBoxContainer) -> void:
 
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.032, 0.062, 0.088, 1.0)
+	env.background_color = Color(0.012, 0.018, 0.026, 1.0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.36, 0.46, 0.56)
-	env.ambient_light_energy = 0.90
+	env.ambient_light_color = Color(0.24, 0.30, 0.38)
+	env.ambient_light_energy = 0.78
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.44
-	env.glow_hdr_threshold = 1.18
+	env.glow_intensity = 0.50
+	env.glow_hdr_threshold = 1.12
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.environment = env
 	_sub_vp.add_child(we)
@@ -291,20 +291,92 @@ func _build_3d_turntable(parent: VBoxContainer) -> void:
 	var cam: Camera3D = Camera3D.new()
 	cam.fov = 34.0
 	_sub_vp.add_child(cam)
-	cam.look_at_from_position(Vector3(0.0, 1.62, 5.15), Vector3(0.0, 1.06, 0.0), Vector3.UP)
+	cam.look_at_from_position(Vector3(0.0, 1.62, 5.65), Vector3(0.0, 1.15, 0.0), Vector3.UP)
 
 	var key_l: DirectionalLight3D = DirectionalLight3D.new()
-	key_l.light_color = Color(1.0, 0.90, 0.74)
-	key_l.light_energy = 1.85
-	key_l.rotation_degrees = Vector3(-32.0, 36.0, 0.0)
+	key_l.light_color = Color(1.0, 0.88, 0.70)
+	key_l.light_energy = 1.95
+	key_l.rotation_degrees = Vector3(-28.0, 34.0, 0.0)
 	_sub_vp.add_child(key_l)
 
 	var rim_l: OmniLight3D = OmniLight3D.new()
 	rim_l.light_color = GothicStyle.ICE_CYAN_BRIGHT
-	rim_l.light_energy = 2.6
-	rim_l.omni_range = 7.0
-	rim_l.position = Vector3(-2.1, 2.2, -1.8)
+	rim_l.light_energy = 3.0
+	rim_l.omni_range = 7.5
+	rim_l.position = Vector3(-2.0, 2.3, -1.9)
 	_sub_vp.add_child(rim_l)
+
+	# Gothic Stone Armory Alcove backdrop (dark obsidian arch, flank pillars & warm braziers)
+	var stone_mat: StandardMaterial3D = StandardMaterial3D.new()
+	stone_mat.albedo_color = Color(0.065, 0.075, 0.090)
+	stone_mat.roughness = 0.84
+	stone_mat.metallic = 0.14
+
+	var brass_mat: StandardMaterial3D = StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.62, 0.48, 0.22)
+	brass_mat.metallic = 0.72
+	brass_mat.roughness = 0.36
+
+	var back_wall: MeshInstance3D = MeshInstance3D.new()
+	var bwm: BoxMesh = BoxMesh.new()
+	bwm.size = Vector3(7.6, 5.2, 0.4)
+	back_wall.mesh = bwm
+	back_wall.material_override = stone_mat
+	back_wall.position = Vector3(0.0, 1.9, -2.55)
+	_sub_vp.add_child(back_wall)
+
+	var floor_plate: MeshInstance3D = MeshInstance3D.new()
+	var fpm: BoxMesh = BoxMesh.new()
+	fpm.size = Vector3(7.8, 0.2, 5.2)
+	floor_plate.mesh = fpm
+	floor_plate.material_override = stone_mat
+	floor_plate.position = Vector3(0.0, -0.32, -0.4)
+	_sub_vp.add_child(floor_plate)
+
+	var alcove_halo: MeshInstance3D = MeshInstance3D.new()
+	var ahm: TorusMesh = TorusMesh.new()
+	ahm.inner_radius = 1.62
+	ahm.outer_radius = 1.72
+	ahm.rings = 48
+	alcove_halo.mesh = ahm
+	alcove_halo.material_override = brass_mat
+	alcove_halo.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	alcove_halo.position = Vector3(0.0, 1.25, -2.28)
+	_sub_vp.add_child(alcove_halo)
+
+	for sx: float in [-2.05, 2.05]:
+		var pil: MeshInstance3D = MeshInstance3D.new()
+		var pim: CylinderMesh = CylinderMesh.new()
+		pim.top_radius = 0.24
+		pim.bottom_radius = 0.30
+		pim.height = 4.8
+		pim.radial_segments = 8
+		pil.mesh = pim
+		pil.material_override = stone_mat
+		pil.position = Vector3(sx, 1.9, -1.9)
+		_sub_vp.add_child(pil)
+
+		var brazier_l: OmniLight3D = OmniLight3D.new()
+		brazier_l.light_color = Color(1.0, 0.54, 0.16)
+		brazier_l.light_energy = 2.0
+		brazier_l.omni_range = 5.4
+		brazier_l.position = Vector3(sx * 0.85, 2.05, -1.2)
+		_sub_vp.add_child(brazier_l)
+
+		var flame_orb: MeshInstance3D = MeshInstance3D.new()
+		var fom: SphereMesh = SphereMesh.new()
+		fom.radius = 0.11
+		fom.height = 0.22
+		flame_orb.mesh = fom
+		var flmat: StandardMaterial3D = StandardMaterial3D.new()
+		flmat.albedo_color = Color(1.0, 0.65, 0.20)
+		flmat.emission_enabled = true
+		flmat.emission = Color(1.0, 0.52, 0.14)
+		flmat.emission_energy_multiplier = 3.2
+		flmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		flame_orb.material_override = flmat
+		flame_orb.position = Vector3(sx * 0.85, 2.05, -1.52)
+		_sub_vp.add_child(flame_orb)
 
 	# Dark gothic circular pedestal stage
 	var stage: MeshInstance3D = MeshInstance3D.new()
@@ -578,6 +650,29 @@ func _refresh_hero_detail() -> void:
 	pas_desc.add_theme_font_size_override("font_size", 11)
 	pas_desc.add_theme_color_override("font_color", GothicStyle.IVORY)
 	pas_v.add_child(pas_desc)
+
+	# Signature Skills summary card (fills lower center dossier with useful tactical intel)
+	var skills_arr: Array = base.get("skills", []) as Array
+	if not skills_arr.is_empty():
+		var sk_panel: PanelContainer = PanelContainer.new()
+		sk_panel.add_theme_stylebox_override("panel", GothicStyle.make_chamfer_panel_style(Color(0.03, 0.075, 0.11), GothicStyle.ICE_CYAN, 0.88, 6, 1))
+		_center_vbox.add_child(sk_panel)
+		var sk_v: VBoxContainer = VBoxContainer.new()
+		sk_v.add_theme_constant_override("separation", 4)
+		sk_panel.add_child(sk_v)
+		sk_v.add_child(GothicStyle.make_section_title("SIGNATURE SKILLS", 10, GothicStyle.ICE_CYAN_BRIGHT))
+		for sk_var: Variant in skills_arr:
+			if not (sk_var is Dictionary):
+				continue
+			var sk: Dictionary = sk_var as Dictionary
+			var line: Label = Label.new()
+			var cp_c: int = int(sk.get("cp_cost", 0))
+			var cost_t: String = "%d CP" % cp_c if cp_c > 0 else "0 CP"
+			line.text = "[%s] %s (%s • RNG %d) — %s" % [str(sk.get("hotkey", "")), str(sk.get("name", "")), cost_t, int(sk.get("range", 0)), str(sk.get("description", ""))]
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			line.add_theme_font_size_override("font_size", 10)
+			line.add_theme_color_override("font_color", Color(0.84, 0.94, 0.98))
+			sk_v.add_child(line)
 
 
 func _refresh_stat_grid_only() -> void:

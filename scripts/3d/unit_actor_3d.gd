@@ -35,6 +35,8 @@ var _desired_face_world_dir: Vector3 = Vector3(1, 0, 0)
 var _selected: bool = false
 var _hovered: bool = false
 var _stunned: bool = false
+var _overwatching: bool = false
+var _melee_alt_next: bool = false
 var _dead: bool = false
 var _action_anim_busy: bool = false
 var _anim_serial: int = 0
@@ -127,9 +129,15 @@ func build(data: Dictionary, hero_flag: bool) -> void:
 
 
 func set_selected(selected: bool) -> void:
+	if _selected == selected:
+		return
 	_selected = selected
 	if _select_ring != null:
 		_select_ring.visible = selected
+	# Master rigs may provide a readied stance. It keeps the selected marine
+	# alert while preserving a neutral idle for the rest of the squad.
+	if _anim_player != null and not _dead and not is_moving and not _action_anim_busy and not _stunned:
+		_resume_locomotion_clip(0.16)
 
 
 func set_hovered(hovered: bool) -> void:
@@ -137,6 +145,14 @@ func set_hovered(hovered: bool) -> void:
 		return
 	_hovered = hovered
 	_refresh_overlay_mat()
+
+
+func set_overwatching(active: bool) -> void:
+	if _overwatching == active:
+		return
+	_overwatching = active
+	if _anim_player != null and not _dead and not is_moving and not _action_anim_busy and not _stunned:
+		_resume_locomotion_clip(0.14)
 
 
 func set_stunned(stunned: bool) -> void:
@@ -299,8 +315,10 @@ func walk_path(path: Array, map_data: Dictionary) -> void:
 		_body_pivot.position = Vector3(0.0, UnitMeshBuilder.BASE_TOP_Y, 0.0)
 	is_moving = true
 	_anim_serial += 1
-	if _anim_player != null and _anim_map.has("walk"):
-		_play_clip(str(_anim_map["walk"]), 0.12, true)
+	if _anim_player != null:
+		var loco_key: String = "run" if (path.size() >= 3 and _anim_map.has("run")) else "walk"
+		if _anim_map.has(loco_key):
+			_play_clip(str(_anim_map[loco_key]), 0.12, true, 1.25)
 
 	for i: int in range(1, path.size()):
 		if not is_inside_tree() or _dead:
@@ -315,13 +333,15 @@ func walk_path(path: Array, map_data: Dictionary) -> void:
 		if am != null and am.has_method("play_move"):
 			am.call("play_move")
 
+		var step_elev_diff: float = absf(end_w.y - start_w.y)
+		var hop_h: float = 0.15 if (_anim_player == null or step_elev_diff >= 0.05) else 0.0
 		var dur: float = 0.20
 		var elapsed: float = 0.0
 		while elapsed < dur and is_inside_tree() and not _dead:
 			elapsed += get_process_delta_time()
 			var t: float = clampf(elapsed / dur, 0.0, 1.0)
 			var pos_w: Vector3 = start_w.lerp(end_w, t)
-			pos_w.y += sin(t * PI) * 0.16
+			pos_w.y += sin(t * PI) * hop_h
 			global_position = pos_w
 			await get_tree().process_frame
 		grid_pos = next_p
@@ -352,11 +372,17 @@ func _kill_action_tween() -> void:
 func _resume_locomotion_clip(blend: float = 0.14) -> void:
 	if _anim_player == null or _dead:
 		return
-	var resume_key: String = "stun" if _stunned else "idle"
+	var resume_key: String = "idle"
+	if _stunned and _anim_map.has("stun"):
+		resume_key = "stun"
+	elif _overwatching and _anim_map.has("overwatch"):
+		resume_key = "overwatch"
+	elif _selected and _anim_map.has("idle_combat"):
+		resume_key = "idle_combat"
 	if _anim_map.has(resume_key):
-		_play_clip(str(_anim_map[resume_key]), blend, true)
+		_play_clip(str(_anim_map[resume_key]), blend, true, 1.0)
 	elif _anim_map.has("idle"):
-		_play_clip(str(_anim_map["idle"]), blend, true)
+		_play_clip(str(_anim_map["idle"]), blend, true, 1.0)
 
 
 func _on_one_shot_timer_done(serial: int) -> void:
@@ -427,7 +453,12 @@ func play_melee_anim(target_world: Vector3) -> void:
 	face_world(target_world)
 	_kill_action_tween()
 	_action_anim_busy = true
-	var dur: float = _play_one_shot_clip("melee", "attack", 0.06)
+	var clip_key: String = "melee"
+	if _anim_map.has("melee_alt"):
+		if _melee_alt_next:
+			clip_key = "melee_alt"
+		_melee_alt_next = not _melee_alt_next
+	var dur: float = _play_one_shot_clip(clip_key, "attack", 0.06)
 	if dur <= 0.0:
 		_anim_serial += 1
 		dur = 0.42
@@ -435,11 +466,14 @@ func play_melee_anim(target_world: Vector3) -> void:
 	var hold_dur: float = maxf(dur, 0.42)
 	var dir: Vector3 = _flat_dir_to(target_world)
 	var use_proc: bool = (_anim_player == null)
+	var is_v2_lunge: bool = _anim_map.has("idle_combat")
+	var lunge_dist: float = 0.16 if is_v2_lunge else 0.42
+	var lunge_hop: float = 0.0 if is_v2_lunge else 0.06
 
 	var tw: Tween = create_tween()
 	_action_tween = tw
 	tw.set_parallel(true)
-	tw.tween_property(_body_pivot, "position", Vector3(dir.x * 0.42, UnitMeshBuilder.BASE_TOP_Y + 0.06, dir.z * 0.42), 0.14)
+	tw.tween_property(_body_pivot, "position", Vector3(dir.x * lunge_dist, UnitMeshBuilder.BASE_TOP_Y + lunge_hop, dir.z * lunge_dist), 0.14)
 	if use_proc and _right_arm != null:
 		tw.tween_property(_right_arm, "rotation:x", _base_right_arm_rot.x - 1.35, 0.12)
 	if use_proc and _torso != null:
@@ -462,6 +496,33 @@ func play_attack_anim(target_world: Vector3, is_melee: bool) -> void:
 		play_shoot_anim(target_world)
 
 
+func play_overwatch_anim() -> void:
+	if _dead or _anim_player == null:
+		return
+	var clip_name: String = str(_anim_map.get("overwatch", _anim_map.get("idle_combat", _anim_map.get("idle", ""))))
+	if not clip_name.is_empty() and _anim_player.has_animation(clip_name):
+		_anim_serial += 1
+		_play_clip(clip_name, 0.12, true)
+
+
+func play_victory_anim() -> void:
+	if _dead:
+		return
+	_play_one_shot_clip("victory", "idle_combat", 0.12)
+
+
+func play_reload_anim() -> void:
+	if _dead or not _anim_map.has("reload"):
+		return
+	_play_one_shot_clip("reload", "idle_combat", 0.10)
+
+
+func play_land_anim() -> void:
+	if _dead or not _anim_map.has("land"):
+		return
+	_play_one_shot_clip("land", "idle_combat", 0.04)
+
+
 func play_execute_anim(target_world: Vector3) -> void:
 	if _dead or not is_inside_tree() or _body_pivot == null:
 		return
@@ -476,16 +537,19 @@ func play_execute_anim(target_world: Vector3) -> void:
 	var hold_dur: float = maxf(dur, 0.62)
 	var dir: Vector3 = _flat_dir_to(target_world)
 	var use_proc: bool = (_anim_player == null)
+	var is_v2_leap: bool = _anim_map.has("idle_combat")
+	var leap_h: float = 0.06 if is_v2_leap else 0.34
+	var leap_fwd: float = 0.24 if is_v2_leap else 0.65
 
 	var tw: Tween = create_tween()
 	_action_tween = tw
 	# Heroic windup + leap cleave + follow-through!
 	if use_proc and _right_arm != null:
 		tw.tween_property(_right_arm, "rotation:x", -2.2, 0.14)
-		tw.parallel().tween_property(_body_pivot, "position:y", UnitMeshBuilder.BASE_TOP_Y + 0.34, 0.14)
+		tw.parallel().tween_property(_body_pivot, "position:y", UnitMeshBuilder.BASE_TOP_Y + leap_h, 0.14)
 	else:
-		tw.tween_property(_body_pivot, "position:y", UnitMeshBuilder.BASE_TOP_Y + 0.34, 0.14)
-	tw.chain().tween_property(_body_pivot, "position", Vector3(dir.x * 0.65, UnitMeshBuilder.BASE_TOP_Y + 0.02, dir.z * 0.65), 0.12)
+		tw.tween_property(_body_pivot, "position:y", UnitMeshBuilder.BASE_TOP_Y + leap_h, 0.14)
+	tw.chain().tween_property(_body_pivot, "position", Vector3(dir.x * leap_fwd, UnitMeshBuilder.BASE_TOP_Y + 0.02, dir.z * leap_fwd), 0.12)
 	if use_proc and _right_arm != null:
 		tw.parallel().tween_property(_right_arm, "rotation:x", 0.55, 0.12)
 	if use_proc and _torso != null:
@@ -561,9 +625,11 @@ func play_death_anim() -> void:
 		_stun_halo.visible = false
 	if _anim_player != null and _anim_map.has("death"):
 		var clip_name: String = str(_anim_map["death"])
+		if _anim_map.has("death_fall") and (abs(unit_id.hash()) + int(_time * 10.0)) % 2 == 1:
+			clip_name = str(_anim_map["death_fall"])
 		_play_clip(clip_name, 0.10, false)
 		var anim: Animation = _anim_player.get_animation(clip_name)
-		var clip_len: float = anim.length if anim != null else 0.8
+		var clip_len: float = clampf(anim.length if anim != null else 0.8, 0.35, 2.50)
 		var tw_d: Tween = create_tween()
 		tw_d.tween_interval(clip_len + 0.30)
 		if _body_pivot != null:
@@ -579,12 +645,13 @@ func play_death_anim() -> void:
 	tw.chain().tween_callback(queue_free)
 
 
-func _play_clip(clip_name: String, blend: float, loop: bool) -> void:
+func _play_clip(clip_name: String, blend: float, loop: bool, speed: float = 1.0) -> void:
 	if _anim_player == null or not _anim_player.has_animation(clip_name):
 		return
 	var anim: Animation = _anim_player.get_animation(clip_name)
 	if anim != null:
 		anim.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	_anim_player.speed_scale = speed
 	if not loop and _anim_player.current_animation == clip_name:
 		_anim_player.seek(0.0, true)
 	_anim_player.play(clip_name, blend)

@@ -5,6 +5,7 @@ const _CM = preload("res://scripts/autoload/campaign_manager.gd")
 const TP = preload("res://scripts/core/tactical_pathfinder.gd")
 const _BE = preload("res://scripts/core/battle_engine.gd")
 const _UMB = preload("res://scripts/3d/unit_mesh_builder.gd")
+const _SS = preload("res://scripts/core/story_script.gd")
 
 var _passed: int = 0
 var _failed: int = 0
@@ -46,7 +47,13 @@ func _init() -> void:
 	_test_aegis_shield_and_force_strike()
 	_test_3d_models_and_animations()
 	_test_post_enemy_clear_base_destruction()
+	_test_story_script_and_cutscenes()
+	_test_map_topology_diversity()
+	call_deferred("_run_scene_regression_and_quit")
 
+
+func _run_scene_regression_and_quit() -> void:
+	await _test_enemy_wipe_and_mission_end_freeze_regression()
 	print("========================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [_passed, _failed])
 	if _cm != null:
@@ -953,7 +960,7 @@ func _test_aegis_shield_and_force_strike() -> void:
 
 
 func _test_3d_models_and_animations() -> void:
-	print("\n[26] 3D Custom Models & 9-Clip Animation Coverage")
+	print("\n[26] 3D Custom Models & Animation Coverage")
 	var heroes: Array[String] = ["azrael_varro", "iolan", "marek", "rusk", "soren", "galen"]
 	var enemies: Array[String] = ["ork_boy", "ork_loota", "ork_nob", "ork_warboss", "cultist", "genestealer", "broodlord", "heretic_astartes", "chaos_havoc", "fallen_lord"]
 	var bosses: Array[String] = ["ork_warboss", "broodlord", "fallen_lord"]
@@ -988,6 +995,38 @@ func _test_3d_models_and_animations() -> void:
 		var root_node: Node = rig.get("root") as Node
 		if root_node != null:
 			root_node.free()
+
+	# All 9 Space Marines share the validated V2 18-clip combat animation contract
+	# while the shared 9-clip contract above remains valid for all 16 units.
+	var v2_marines: Array[String] = ["azrael_varro", "iolan", "marek", "rusk", "soren", "galen", "heretic_astartes", "chaos_havoc", "fallen_lord"]
+	for m_id: String in v2_marines:
+		var m_hero: bool = m_id in heroes
+		var m_boss: bool = m_id in bosses
+		var m_rig: Dictionary = _UMB.build_unit({"id": m_id, "is_boss": m_boss}, m_hero)
+		var m_ap: AnimationPlayer = m_rig.get("anim_player") as AnimationPlayer
+		var m_map: Dictionary = m_rig.get("anim_map", {}) as Dictionary
+		var m_v2_missing: Array[String] = []
+		for req: String in ["idle_combat", "overwatch", "reload", "melee_alt", "victory", "land", "death_fall"]:
+			var m_clip: String = str(m_map.get(req, ""))
+			if m_ap == null or m_clip.is_empty() or not m_ap.has_animation(m_clip):
+				m_v2_missing.append(req)
+		_assert_true(m_v2_missing.is_empty(), "%s V2 combat clips valid" % m_id, ", ".join(m_v2_missing))
+		var m_walk: String = str(m_map.get("walk", ""))
+		var m_run: String = str(m_map.get("run", ""))
+		var m_len_bad: Array[String] = []
+		if m_ap != null:
+			for c_var: Variant in m_ap.get_animation_list():
+				var c_name: String = str(c_var)
+				if c_name == "RESET":
+					continue
+				var c_anim: Animation = m_ap.get_animation(c_name)
+				if c_anim == null or c_anim.length < 0.35 or c_anim.length > 2.50:
+					m_len_bad.append("%s=%.2fs" % [c_name, c_anim.length if c_anim != null else 0.0])
+		_assert_true(m_ap != null and not m_walk.is_empty() and not m_run.is_empty() and m_walk != m_run, "%s Walk and Run mapped distinctly" % m_id, "walk=%s run=%s" % [m_walk, m_run])
+		_assert_true(m_len_bad.is_empty(), "%s clip durations in [0.35, 2.50]s" % m_id, ", ".join(m_len_bad))
+		var m_root: Node = m_rig.get("root") as Node
+		if m_root != null:
+			m_root.free()
 
 
 func _test_post_enemy_clear_base_destruction() -> void:
@@ -1054,3 +1093,316 @@ func _test_post_enemy_clear_base_destruction() -> void:
 	be._check_mission_end()
 	_assert_true(be.active_bases.is_empty() and be.mission_status == "victory", "Destroying final 2 bases triggers clean Victory", "bases=%d status=%s" % [be.active_bases.size(), be.mission_status])
 	be.free()
+
+
+func _test_story_script_and_cutscenes() -> void:
+	print("\n[28] Story Script & Cutscene Suite Integrity")
+	var catalog: Array[Dictionary] = _SS.get_theater_catalog()
+	var all_ids: Array[String] = _SS.get_all_scene_ids()
+	_assert_true(catalog.size() == 14, "14 theater story scenes defined", "got %d" % catalog.size())
+	_assert_true(all_ids.size() == 18, "18 total scene IDs defined (14 main + 4 defeat)", "got %d" % all_ids.size())
+	_assert_true(_SS.get_codex_story_chapters().size() == 4, "4 codex story chronicle acts defined")
+
+	var all_shots_ok: bool = true
+	var shot_bad_detail: String = ""
+	var total_shots: int = 0
+	for sid: String in all_ids:
+		var sc: Dictionary = _SS.get_scene(sid)
+		var shots: Array = sc.get("shots", []) as Array
+		if shots.is_empty():
+			all_shots_ok = false
+			shot_bad_detail = "%s has 0 shots" % sid
+			break
+		for i: int in range(shots.size()):
+			var s: Dictionary = shots[i] as Dictionary
+			total_shots += 1
+			if str(s.get("speaker", "")).is_empty() or str(s.get("text", "")).is_empty():
+				all_shots_ok = false
+				shot_bad_detail = "%s[%d] empty speaker/text" % [sid, i]
+				break
+			if float(s.get("dur", 0.0)) <= 0.0:
+				all_shots_ok = false
+				shot_bad_detail = "%s[%d] invalid dur" % [sid, i]
+				break
+			var p_path: String = str(s.get("portrait", ""))
+			if p_path.is_empty() or not ResourceLoader.exists(p_path):
+				all_shots_ok = false
+				shot_bad_detail = "%s[%d] missing portrait %s" % [sid, i, p_path]
+				break
+			if str(sc.get("mode", "3d")) == "storyboard":
+				var bg_p: String = str(s.get("bg", ""))
+				if bg_p.is_empty() or not ResourceLoader.exists(bg_p):
+					all_shots_ok = false
+					shot_bad_detail = "%s[%d] missing backdrop %s" % [sid, i, bg_p]
+					break
+			var sfx_k: String = str(s.get("sfx", ""))
+			if not (_SS.VALID_SFX.has(sfx_k)):
+				all_shots_ok = false
+				shot_bad_detail = "%s[%d] invalid sfx %s" % [sid, i, sfx_k]
+				break
+			var vfx_k: String = str(s.get("vfx", ""))
+			if not (_SS.VALID_VFX.has(vfx_k)):
+				all_shots_ok = false
+				shot_bad_detail = "%s[%d] invalid vfx %s" % [sid, i, vfx_k]
+				break
+		if not all_shots_ok:
+			break
+	_assert_true(all_shots_ok, "All %d story shots have valid portraits/backdrops/SFX/VFX/duration" % total_shots, shot_bad_detail)
+
+	var debrief_ok: bool = true
+	for mi: int in range(4):
+		for vflag: bool in [true, false]:
+			var db: Dictionary = _SS.get_debrief(mi, vflag)
+			if str(db.get("speaker", "")).is_empty() or str(db.get("quote", "")).is_empty():
+				debrief_ok = false
+	_assert_true(debrief_ok, "All 4 operations have victory & defeat debrief quotes")
+
+	# Op I mid-battle beat emits once when bases cleared while Grimjaw lives
+	var b0: Node = _make_engine(0)
+	var beats0: Array[String] = []
+	b0.story_beat_triggered.connect(func(bid: String) -> void: beats0.append(bid))
+	for bp: Vector2i in b0.active_bases.duplicate():
+		b0._damage_structure_at(bp, 999)
+	b0._check_mission_end()
+	b0._check_mission_end()
+	_assert_true(beats0 == ["op1_mid_bases"], "Op I emits op1_mid_bases exactly once when bases fall", str(beats0))
+	b0.free()
+
+	# Op I simultaneous victory does NOT emit mid-battle beat
+	var b0v: Node = _make_engine(0)
+	var beats0v: Array[String] = []
+	b0v.story_beat_triggered.connect(func(bid: String) -> void: beats0v.append(bid))
+	for i: int in range(b0v.enemies.size()):
+		b0v._apply_damage_to_enemy(i, 9999, true, "Sweep", true)
+	for bp: Vector2i in b0v.active_bases.duplicate():
+		b0v._damage_structure_at(bp, 999)
+	b0v._check_mission_end()
+	_assert_true(b0v.mission_status == "victory" and beats0v.is_empty(), "Op I instant victory skips mid-battle beat", str(beats0v))
+	b0v.free()
+
+	# Op II mid-battle beat emits when Synaptic Beacon destroyed
+	var b1: Node = _make_engine(1)
+	var beats1: Array[String] = []
+	b1.story_beat_triggered.connect(func(bid: String) -> void: beats1.append(bid))
+	for obj: Dictionary in b1.objectives:
+		if str(obj.get("type", "")) == "destroy_structure":
+			obj["completed"] = true
+	b1._check_mission_end()
+	_assert_true(beats1 == ["op2_mid_beacon"], "Op II emits op2_mid_beacon when beacon falls", str(beats1))
+	b1.free()
+
+	# Op III mid-battle beat emits when Cipher recovered
+	var b2: Node = _make_engine(2)
+	var beats2: Array[String] = []
+	b2.story_beat_triggered.connect(func(bid: String) -> void: beats2.append(bid))
+	b2.relic_recovered = true
+	b2._check_mission_end()
+	_assert_true(beats2 == ["op3_mid_cipher"], "Op III emits op3_mid_cipher when cipher recovered", str(beats2))
+	b2.free()
+
+	# Op IV mid-battle beat emits when Warp Relays destroyed
+	var b3: Node = _make_engine(3)
+	var beats3: Array[String] = []
+	b3.story_beat_triggered.connect(func(bid: String) -> void: beats3.append(bid))
+	for obj: Dictionary in b3.objectives:
+		if str(obj.get("type", "")) == "destroy_structure":
+			obj["completed"] = true
+	b3._check_mission_end()
+	_assert_true(beats3 == ["op4_mid_relays"], "Op IV emits op4_mid_relays when relays fall", str(beats3))
+	b3.free()
+
+
+func _test_map_topology_diversity() -> void:
+	print("\n[29] Map Topology & Biome Diversity")
+	var maps: Array = _gd.call("get_maps")
+	var chasm_counts: Dictionary = {}
+	var all_spawns_valid: bool = true
+	var spawn_err: String = ""
+	var dz_centroids: Array[Vector2] = []
+	for m_var: Variant in maps:
+		var m: Dictionary = m_var as Dictionary
+		var mid: String = str(m.get("id", ""))
+		var c_cnt: int = 0
+		var dz_sum: Vector2 = Vector2.ZERO
+		var dz_n: int = 0
+		for y: int in range(14):
+			for x: int in range(18):
+				var p: Vector2i = Vector2i(x, y)
+				var k: String = TP.get_tile_kind(m, {}, p)
+				if k == "chasm":
+					c_cnt += 1
+				elif k == "drop_zone":
+					dz_sum += Vector2(float(x), float(y))
+					dz_n += 1
+		chasm_counts[c_cnt] = mid
+		if dz_n > 0:
+			dz_centroids.append(dz_sum / float(dz_n))
+		var spawns: Array = m.get("spawns", []) as Array
+		for sp_v: Variant in spawns:
+			var sp: Dictionary = sp_v as Dictionary
+			var spos: Vector2i = sp.get("pos", Vector2i(-1, -1)) as Vector2i
+			var skind: String = TP.get_tile_kind(m, {}, spos)
+			if not TP.is_walkable(m, {}, spos):
+				all_spawns_valid = false
+				spawn_err = "%s spawn %s (%s) on non-walkable %s" % [mid, str(sp.get("kind", "")), str(spos), skind]
+			var tpl: Dictionary = _gd.call("get_enemy_template", str(sp.get("kind", "")))
+			if bool(tpl.get("is_boss", false)) and skind != "boss_spawn":
+				all_spawns_valid = false
+				spawn_err = "%s boss %s at %s expected boss_spawn, got %s" % [mid, str(sp.get("kind", "")), str(spos), skind]
+	_assert_true(chasm_counts.size() == 4, "All 4 maps have distinct chasm silhouettes", str(chasm_counts))
+	_assert_true(all_spawns_valid, "All enemy & boss spawns sit on valid walkable tiles", spawn_err)
+	var dz_spread: bool = false
+	for i: int in range(dz_centroids.size()):
+		for j: int in range(i + 1, dz_centroids.size()):
+			if dz_centroids[i].distance_to(dz_centroids[j]) >= 2.0:
+				dz_spread = true
+	_assert_true(dz_spread, "At least one map uses an alternate drop-zone quadrant", str(dz_centroids))
+
+
+func _test_enemy_wipe_and_mission_end_freeze_regression() -> void:
+	print("\n[30] Enemy-Wipe & Mission-End Freeze Regression")
+	# 1. All-enemies-cleared on Op I (0), Op II (1), Op IV (3) refills AP to 3/3 & emits signal once
+	for m_idx: int in [0, 1, 3]:
+		var be: Node = _make_engine(m_idx)
+		var sig_events: Array[Dictionary] = []
+		be.all_enemies_cleared.connect(func(d_txt: String, f_pos: Vector2i) -> void:
+			sig_events.append({"text": d_txt, "pos": f_pos})
+		)
+		for hi: int in range(be.squad.size()):
+			be.squad[hi]["ap"] = 0
+		for i: int in range(be.enemies.size()):
+			be._apply_damage_to_enemy(i, 9999, true, "Sweep", true)
+		be._check_mission_end()
+		be._check_mission_end()
+		var all_refilled: bool = true
+		for h: Dictionary in be.squad:
+			if bool(h.get("alive", false)) and bool(h.get("deployed", false)) and int(h.get("ap", 0)) < 3:
+				all_refilled = false
+		_assert_true(be.mission_status == "active" and be.are_all_enemies_dead(), "Op %d stays active after enemy wipe while structures remain" % (m_idx + 1))
+		_assert_true(all_refilled, "Op %d refills controllable squad AP to 3/3 on enemy wipe" % (m_idx + 1))
+		_assert_true(sig_events.size() == 1 and TP.is_inside(sig_events[0]["pos"] as Vector2i), "Op %d emits all_enemies_cleared once with valid focus_pos" % (m_idx + 1), str(sig_events))
+		be.free()
+
+	# 2. Selected hero death during enemy turn (with simultaneous last-enemy kill via Burning) switches to living hero
+	var be_die: Node = _make_engine(0)
+	be_die.selected_hero_index = 0
+	be_die.squad[0]["second_wind_used"] = true
+	be_die.squad[0]["hp"] = 5
+	be_die.squad[0]["shield"] = 0
+	for i: int in range(be_die.enemies.size() - 1):
+		be_die.enemies[i]["alive"] = false
+	var last_e: int = be_die.enemies.size() - 1
+	be_die.enemies[last_e]["hp"] = 5
+	be_die.enemies[last_e]["statuses"] = {"burning": 2}
+	be_die._apply_damage_to_hero(0, 999, false, "Enemy Volley")
+	be_die.step_single_enemy(last_e)
+	be_die.finish_enemy_turn()
+	var sel_after_die: Dictionary = be_die.get_selected_hero()
+	_assert_true(bool(sel_after_die.get("alive", false)) and be_die.selected_hero_index != 0, "Selected hero death auto-switches to a living hero", "idx=%d" % be_die.selected_hero_index)
+	_assert_true(not (be_die.get_reachable_tiles() as Array).is_empty(), "Living fallback hero has reachable tiles after enemy wipe")
+	be_die.free()
+
+	# 3. Op III extraction of selected hero with AP >= 1 auto-switches cleanly (no ghost reachable tiles)
+	var be3: Node = _make_engine(2)
+	be3.relic_recovered = true
+	be3.selected_hero_index = 0
+	be3.squad[0]["ap"] = 3
+	be3.squad[0]["pos"] = Vector2i(15, 3) # adjacent to 'X' at (16, 3)
+	be3.tile_overrides[Vector2i(15, 3)] = "floor"
+	var moved_ext: bool = be3.move_hero(0, Vector2i(16, 3))
+	_assert_true(moved_ext and bool(be3.squad[0]["extracted"]), "Op III hero extracts cleanly at (16,3)")
+	_assert_true(be3.selected_hero_index != 0 and not bool(be3.get_selected_hero().get("extracted", false)), "Op III extraction auto-switches away from extracted hero", "idx=%d" % be3.selected_hero_index)
+	# Verify querying reachable/attackable tiles on an extracted hero returns empty
+	be3.selected_hero_index = 0
+	_assert_true((be3.get_reachable_tiles() as Array).is_empty() and (be3.get_attackable_tiles() as Array).is_empty(), "Extracted hero produces zero ghost reachable/attackable tiles")
+	be3.free()
+
+	# 4. Op III sole-survivor extraction with Cipher triggers victory instead of softlock/defeat
+	var be3_solo: Node = _make_engine(2)
+	be3_solo.relic_recovered = true
+	be3_solo.command_points = 0
+	be3_solo.reserve_squad.clear()
+	for hi: int in range(1, be3_solo.squad.size()):
+		be3_solo.squad[hi]["alive"] = false
+		be3_solo.squad[hi]["hp"] = 0
+	be3_solo.selected_hero_index = 0
+	be3_solo.squad[0]["ap"] = 3
+	be3_solo.squad[0]["pos"] = Vector2i(15, 3)
+	be3_solo.tile_overrides[Vector2i(15, 3)] = "floor"
+	be3_solo.move_hero(0, Vector2i(16, 3))
+	_assert_true(be3_solo.mission_status == "victory", "Op III sole-survivor extraction with Cipher triggers victory", "status=%s" % be3_solo.mission_status)
+	be3_solo.free()
+
+	# 5. Live Battlefield Scene: Execute final Boss -> victory cutscene stays faded past 1.15s timer -> ResultOverlay shows
+	var cm_live: Node = root.get_node_or_null("CampaignManager")
+	var had_save_file: bool = FileAccess.file_exists("user://save_crusade.json")
+	var saved_raw: String = ""
+	if had_save_file:
+		var rf: FileAccess = FileAccess.open("user://save_crusade.json", FileAccess.READ)
+		if rf != null:
+			saved_raw = rf.get_as_text()
+			rf.close()
+	var prev_pending_idx: int = int(cm_live.get("pending_mission_index")) if cm_live != null else 0
+	var prev_auto_cs: bool = true
+	if cm_live != null:
+		cm_live.set("pending_mission_index", 0)
+		cm_live.set("pending_active_hero_ids", ["azrael_varro", "iolan", "marek", "rusk"])
+		if cm_live.get("settings") is Dictionary:
+			prev_auto_cs = bool((cm_live.get("settings") as Dictionary).get("auto_cutscenes", true))
+			(cm_live.get("settings") as Dictionary)["auto_cutscenes"] = true
+	var packed: PackedScene = load("res://scenes/battlefield.tscn") as PackedScene
+	if packed == null:
+		_assert_true(false, "battlefield.tscn loads for mission-end test")
+		return
+	var scene: Node = packed.instantiate()
+	root.add_child(scene)
+	current_scene = scene
+	var wait_init: int = 0
+	while scene.get("_is_initializing") and wait_init < 240:
+		await process_frame
+		wait_init += 1
+	if scene.cutscene != null and scene.cutscene.is_playing:
+		scene.cutscene.skip()
+		await process_frame
+	var eng: BattleEngine = scene.engine
+	for bp: Vector2i in eng.active_bases.duplicate():
+		eng._damage_structure_at(bp, 9999)
+	for oi: int in range(eng.objectives.size()):
+		if str(eng.objectives[oi].get("type", "")) == "destroy_structure":
+			eng._damage_structure_at(eng.objectives[oi]["pos"] as Vector2i, 9999)
+	var boss_idx: int = -1
+	for i: int in range(eng.enemies.size()):
+		if bool(eng.enemies[i].get("is_boss", false)):
+			boss_idx = i
+		else:
+			eng._apply_damage_to_enemy(i, 9999, true, "Test", true)
+	var bpos: Vector2i = eng.enemies[boss_idx]["pos"] as Vector2i
+	eng.enemies[boss_idx]["hp"] = 5
+	eng.enemies[boss_idx]["stun_hp"] = 0
+	eng.enemies[boss_idx]["statuses"]["stunned"] = 1
+	eng.squad[0]["pos"] = bpos + Vector2i(-1, 0)
+	eng.squad[0]["ap"] = 3
+	eng.selected_hero_index = 0
+	var ok_exec: bool = eng.execute_enemy(bpos)
+	_assert_true(ok_exec and eng.mission_status == "victory", "Live Battlefield execute on final Boss triggers victory", "ok=%s status=%s mission=%d bases=%d" % [str(ok_exec), eng.mission_status, eng.mission_index, eng.active_bases.size()])
+	# Wait 1.45s so the 1.15s execution timer would have fired if unguarded
+	await create_timer(1.45).timeout
+	_assert_true(bool(scene.get("_mission_end_handled")) and scene.hud._hud_root.modulate.a < 0.05, "HUD remains faded past 1.15s execution timer during victory outro", "alpha=%.3f" % scene.hud._hud_root.modulate.a)
+	if scene.cutscene != null and scene.cutscene.is_playing:
+		scene.cutscene.skip()
+	await create_timer(0.15).timeout
+	_assert_true(bool(scene.hud.call("is_result_visible")), "ResultOverlay becomes visible after victory outro")
+	scene.queue_free()
+	for _f: int in range(6):
+		await process_frame
+	if cm_live != null:
+		cm_live.set("pending_mission_index", prev_pending_idx)
+		if cm_live.get("settings") is Dictionary:
+			(cm_live.get("settings") as Dictionary)["auto_cutscenes"] = prev_auto_cs
+	if had_save_file:
+		var wf: FileAccess = FileAccess.open("user://save_crusade.json", FileAccess.WRITE)
+		if wf != null:
+			wf.store_string(saved_raw)
+			wf.close()
+	elif FileAccess.file_exists("user://save_crusade.json"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://save_crusade.json"))

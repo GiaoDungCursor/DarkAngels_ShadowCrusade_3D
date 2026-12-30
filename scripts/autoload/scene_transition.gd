@@ -146,14 +146,16 @@ func finish_transition() -> void:
 	set_progress(100.0, "Deployment ready.")
 	_holding_for_scene = false
 	_is_transitioning = false
+	if _root != null:
+		_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _fade_tween != null and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = create_tween()
-	_fade_tween.tween_interval(0.08)
-	_fade_tween.tween_property(_root, "modulate:a", 0.0, 0.24)
+	_fade_tween.tween_property(_root, "modulate:a", 0.0, 0.14)
 	_fade_tween.tween_callback(func() -> void:
 		if _root != null:
 			_root.visible = false
+			_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	)
 
 
@@ -183,13 +185,28 @@ func transition_to_scene(scene_path: String, title: String = "LOADING OPERATION.
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+	# Single-threaded WebGL2 export: load directly without threaded polling loop
+	if OS.has_feature("web") and not OS.has_feature("threads"):
+		var web_packed: PackedScene = load(scene_path) as PackedScene
+		var web_err: Error = get_tree().change_scene_to_packed(web_packed) if web_packed != null else get_tree().change_scene_to_file(scene_path)
+		if web_err != OK:
+			push_warning("SceneTransition: web switch failed for %s (err=%d)" % [scene_path, web_err])
+			finish_transition()
+			return
+		if not hold_until_ready:
+			await get_tree().process_frame
+			await get_tree().process_frame
+			finish_transition()
+		return
+
 	var req_err: Error = ResourceLoader.load_threaded_request(scene_path)
 	if req_err != OK:
 		var fb_packed: PackedScene = load(scene_path) as PackedScene
-		if fb_packed != null:
-			get_tree().change_scene_to_packed(fb_packed)
-		else:
-			get_tree().change_scene_to_file(scene_path)
+		var fb_err: Error = get_tree().change_scene_to_packed(fb_packed) if fb_packed != null else get_tree().change_scene_to_file(scene_path)
+		if fb_err != OK:
+			push_warning("SceneTransition: fallback switch failed for %s (err=%d)" % [scene_path, fb_err])
+			finish_transition()
+			return
 		if not hold_until_ready:
 			await get_tree().process_frame
 			finish_transition()
@@ -198,7 +215,9 @@ func transition_to_scene(scene_path: String, title: String = "LOADING OPERATION.
 	var progress_arr: Array = [0.0]
 	var loaded_packed: PackedScene = null
 	var max_pct: float = 38.0 if hold_until_ready else 96.0
-	while is_inside_tree():
+	var poll_frames: int = 0
+	while is_inside_tree() and poll_frames < 300:
+		poll_frames += 1
 		var st: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(scene_path, progress_arr)
 		var raw_p: float = float(progress_arr[0]) if progress_arr.size() > 0 else 0.0
 		set_progress(lerpf(8.0, max_pct, raw_p), "Streaming sector geometry...")
@@ -209,16 +228,20 @@ func transition_to_scene(scene_path: String, title: String = "LOADING OPERATION.
 			push_warning("SceneTransition: threaded load failed for %s" % scene_path)
 			break
 		await get_tree().process_frame
+	if poll_frames >= 300 and loaded_packed == null:
+		push_warning("SceneTransition: threaded load timed out for %s, falling back to direct load" % scene_path)
+		loaded_packed = load(scene_path) as PackedScene
 
 	if not is_inside_tree():
 		_is_transitioning = false
 		_holding_for_scene = false
 		return
 
-	if loaded_packed != null:
-		get_tree().change_scene_to_packed(loaded_packed)
-	else:
-		get_tree().change_scene_to_file(scene_path)
+	var change_err: Error = get_tree().change_scene_to_packed(loaded_packed) if loaded_packed != null else get_tree().change_scene_to_file(scene_path)
+	if change_err != OK:
+		push_warning("SceneTransition: failed to switch to %s (err=%d)" % [scene_path, change_err])
+		finish_transition()
+		return
 
 	if not hold_until_ready:
 		await get_tree().process_frame

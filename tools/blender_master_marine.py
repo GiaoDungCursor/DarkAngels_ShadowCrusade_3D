@@ -2304,6 +2304,7 @@ def render_viewport_sheet(out_png_path, target_z=1.18, radius=4.45, size=640):
     try:
         scene.render.engine = 'BLENDER_WORKBENCH'
         scene.display.shading.light, scene.display.shading.color_type = 'STUDIO', 'MATERIAL'
+        scene.display.shading.show_backface_culling = True
         scene.display.shading.show_cavity, scene.display.shading.cavity_type = True, 'BOTH'
         scene.display.shading.cavity_ridge_factor, scene.display.shading.cavity_valley_factor = 1.8, 1.5
         scene.view_settings.view_transform, scene.view_settings.exposure = 'Standard', 0.0

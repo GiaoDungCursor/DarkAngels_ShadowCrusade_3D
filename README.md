@@ -21,7 +21,9 @@ A full-3D grimdark tactical turn-based squad strategy game inspired by *Chaos Ga
 | ![Hive Catacombs](docs/media/07_hive_catacombs.jpg) | ![Warp Sanctum](docs/media/08_warp_sanctum.jpg) |
 
 ## Highlights
-- **16 Blender-Sculpted PBR Miniatures (`.glb`):** 6 Dark Angels heroes and 10 enemies with Armature rigs, vertex-AO shading, ceramite normal maps, Fresnel rim highlights, and **9 skeletal animations** (`idle`, `walk`, `shoot`, `melee`, `cast`, `hit`, `stun`, `execute`, `death`).
+- **16 Blender-Sculpted PBR Miniatures (`.glb`):** 6 Dark Angels heroes and 10 enemies — including the upgraded **V2 Space Marine Roster** (heroes & Chaos Marines) — with Armature rigs, vertex-AO shading, ceramite normal maps, Fresnel rim highlights, and **9+ skeletal animations** (`idle`, `walk`, `shoot`, `melee`, `cast`, `hit`, `stun`, `execute`, `death`).
+- **Live 3D Planetary War Room & Relic Armory Alcove:** Rotating 3D shader globes with planetary rings and orbiting *Swordfall* cruiser in the Sector Map, dynamic narrow/wide framing, and an obsidian gothic stone alcove with warm braziers in the 3D Relic Armory.
+- **Interactive Tutorial Coach & Expanded Story Suite:** 5-step guided onboarding tutorial, clearer dock labels with hotkeys & costs (highlighting `CANNON [R] 3CP`), **18 story scenes** (14 main + 4 defeat) with Story Theater, mid-battle story beats, and spoiler-locked Codex chronicles.
 - **Chaos Gate-Inspired UI & Forward+ Lighting:** ACES tonemapping, SSAO/SSIL, volumetric fog, clean glowing perimeter movement contours, smooth cyan path splines, 7-zone edge-hugged tactical HUD, overhead red-chunk Target Preview Card, and live 3D rotating Relic Armory.
 - **Real-Time 3D Cutscenes & Zero-Freeze Transitions:** Async threaded loading screen (`SceneTransition`), batched actor spawning (2/frame), and 3-shot Intro + Victory/Defeat Outro cutscenes across all 4 Operations with `SKIP [SPACE]` and Settings toggle.
 - **Accessible, Empowering 3 AP Tactical Combat:** 100% deterministic player hits (cover reduces damage instead of causing frustrating misses), **Pod Activation AP refills** (3/3), **Stun -> Melee Execution** (+1 Squad AP & +1 CP), **Aegis Shield**, **Force Strike**, **Melta Bombs**, and **Orbital Drop Beacons**.
@@ -31,8 +33,8 @@ A full-3D grimdark tactical turn-based squad strategy game inspired by *Chaos Ga
 ## Download & Play
 Download prebuilt packages from the [Releases](../../releases) page:
 
-- **Windows x64 (`DarkAngels3D-v1.0.1-Windows-x64.zip`):** Extract the entire archive and run `DarkAngels3D.exe` (keep `.exe` and `.pck` in the same folder).
-- **Web HTML5 (`DarkAngels3D-v1.0.1-Web-HTML5.zip`):** Extract and serve the folder over HTTP (for example, `python -m http.server 8000` inside that folder, then open `http://localhost:8000`), or host it on any static web host (itch.io, GitHub Pages, Netlify).
+- **Windows x64 (`DarkAngels3D-v1.0.2-Windows-x64.zip`):** Extract the entire archive and run `DarkAngels3D.exe` (keep `.exe` and `.pck` in the same folder).
+- **Web HTML5 (`DarkAngels3D-v1.0.2-Web-HTML5.zip`):** Extract and serve the folder over HTTP (for example, `python -m http.server 8000` inside that folder, then open `http://localhost:8000`), or host it on any static web host (itch.io, GitHub Pages, Netlify).
 
 ## Controls
 | Input | Action |
@@ -58,7 +60,7 @@ Download prebuilt packages from the [Releases](../../releases) page:
 
 ## Build, Test & Regenerate Models
 - **Run in Editor:** Open the project with **Godot 4.4.1** (or run `Open_In_Godot_Editor.bat` / `Play_DarkAngels_3D.bat` when Godot is at `../godot_4_4/`).
-- **Headless Test Suite (`203 PASSED, 0 FAILED`):**
+- **Headless Test Suite (`261 PASSED, 0 FAILED`):**
   ```powershell
   Godot_v4.4.1-stable_win64_console.exe --headless --path . --script res://tests/run_tests.gd
   ```
