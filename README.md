@@ -30,10 +30,17 @@ Command a strike force of six Dark Angels across four elevated gothic diorama op
 | **Op II: Hive Catacombs** | **Op IV: Warp Sanctum** |
 | ![Hive Catacombs](docs/media/07_hive_catacombs.jpg) | ![Warp Sanctum](docs/media/08_warp_sanctum.jpg) |
 
+### 3D Model-Matched Character Portraits
+
+<p align="center">
+  <img src="docs/media/09_portraits_3d.jpg" alt="All 9 Hero & Boss Portraits rendered directly from the shipped 3D .glb models" width="540" />
+</p>
+
 ---
 
 ## What's New in `v1.0.2`
 
+- **3D Model-Matched Character Portraits:** All 9 hero and boss portraits (`assets/images/portraits/*.png`) are rendered directly from the shipped 3D `.glb` miniatures in Blender 5.3 Cycles (`tools/render_portraits_from_glb.py`) so every HUD, War Room, Armory, and Cutscene card matches its live 3D model.
 - **Upgraded V2 3D Character Roster:** Redesigned Space Marine heroes (`azrael_varro`, `iolan`, `marek`, `rusk`, `soren`, `galen`), Chaos Marines (`heretic_astartes`, `chaos_havoc`, `fallen_lord`), and Ork units with sculpted hard-surface armor, calibrated anti-crush PBR materials, distinct `Walk`/`Run` clips, and upgraded combat animations.
 - **Live 3D Planetary War Room:** Replaced flat radar markers with rotating 3D procedural planet shaders (`shaders/planet_surface.gdshader`), planetary rings, orbiting *Swordfall* strike cruiser, responsive wide/narrow framing, Drop Zone legend, hero role tags, and difficulty-scaled Boss HP previews.
 - **3D Obsidian Relic Armory:** Dark obsidian gothic stone alcove with warm braziers and a **Signature Skills** dossier card paired with the interactive 360° miniature turntable.
@@ -81,8 +88,8 @@ Download the latest **`v1.0.2`** builds from the [**GitHub Releases**](https://g
 
 | Package | Size | How to Run |
 |---|---|---|
-| **`DarkAngels3D-v1.0.2-Windows-x64.zip`** | `282 MB` | Extract the entire archive and run `DarkAngels3D.exe` (keep `.exe` and `.pck` in the same folder). |
-| **`DarkAngels3D-v1.0.2-Web-HTML5.zip`** | `259 MB` | Extract and serve over HTTP (e.g. `python -m http.server 8000`, then open `http://localhost:8000`), or host on itch.io / GitHub Pages / Netlify. |
+| **`DarkAngels3D-v1.0.2-Windows-x64.zip`** | `274 MB` | Extract the entire archive and run `DarkAngels3D.exe` (keep `.exe` and `.pck` in the same folder). |
+| **`DarkAngels3D-v1.0.2-Web-HTML5.zip`** | `251 MB` | Extract and serve over HTTP (e.g. `python -m http.server 8000`, then open `http://localhost:8000`), or host on itch.io / GitHub Pages / Netlify. |
 
 ---
 
@@ -132,6 +139,9 @@ Download the latest **`v1.0.2`** builds from the [**GitHub Releases**](https://g
 
   # Upgraded Space Marine roster builder
   blender --background --python tools/build_space_marine_roster.py
+
+  # Re-render all 9 hero & boss portraits directly from shipped .glb models
+  blender --background --python tools/render_portraits_from_glb.py
   ```
 
 ---

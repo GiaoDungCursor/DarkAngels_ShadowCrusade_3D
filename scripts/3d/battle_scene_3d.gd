@@ -1110,6 +1110,9 @@ func _run_qa_gameplay_reel() -> void:
 		hud.call("hide_phase_banner")
 	if hud != null:
 		hud.visible = true
+		var tc_reel: Node = hud.find_child("TutorialCoach", true, false)
+		if tc_reel is CanvasItem:
+			(tc_reel as CanvasItem).visible = false
 	if markers != null:
 		markers.visible = true
 
@@ -1200,6 +1203,9 @@ func _run_qa_base_target_verify() -> void:
 		hud.call("hide_phase_banner")
 	if hud != null:
 		hud.visible = true
+		var tc_reel: Node = hud.find_child("TutorialCoach", true, false)
+		if tc_reel is CanvasItem:
+			(tc_reel as CanvasItem).visible = false
 	if markers != null:
 		markers.visible = true
 	# Reproduce exact user screenshot scenario: 0 enemies alive, 1 base destroyed, Varro targeting Base (13,6)
@@ -1241,6 +1247,9 @@ func _run_qa_capture() -> void:
 		hud.call("hide_phase_banner")
 	if hud != null:
 		hud.visible = true
+		var tc_reel: Node = hud.find_child("TutorialCoach", true, false)
+		if tc_reel is CanvasItem:
+			(tc_reel as CanvasItem).visible = false
 	if markers != null:
 		markers.visible = true
 	var reach1: Array[Vector2i] = engine.get_reachable_tiles()
